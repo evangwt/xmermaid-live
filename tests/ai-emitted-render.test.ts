@@ -16,9 +16,15 @@ const wasmBytes = readFileSync(
 beforeAll(() => {
   Object.defineProperty(window, 'fetch', {
     configurable: true,
-    value: async () => new Response(wasmBytes, {
-      headers: { 'content-type': 'application/wasm' },
-    }),
+    value: async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.endsWith('xmermaid_wasm_bg.wasm')) {
+        throw new Error(`unexpected fetch under test: ${url}`);
+      }
+      return new Response(wasmBytes, {
+        headers: { 'content-type': 'application/wasm' },
+      });
+    },
   });
 });
 
@@ -63,7 +69,7 @@ describe('AI-emitted Mermaid that previously failed to render', () => {
     expect(boxes.length).toBeGreaterThan(0);
   });
 
-  it('accepts class diagram notes instead of failing the chart', async () => {
+  it('renders class diagram notes as visible note boxes', async () => {
     const { svg, diagnostics } = await render(`classDiagram
   class Animal
   note for Animal "Animals are living beings"
@@ -72,7 +78,9 @@ describe('AI-emitted Mermaid that previously failed to render', () => {
 `);
 
     expect(errors(diagnostics)).toEqual([]);
-    expect(svg.querySelectorAll('text').length).toBeGreaterThan(0);
+    // Regression: the note used to be accepted and silently skipped, so its
+    // text never reached the SVG.
+    expect(svg.textContent).toContain('Animals are living beings');
   });
 
   it('accepts quadrant point-to-point connectors', async () => {
@@ -116,6 +124,56 @@ describe('AI-emitted Mermaid that previously failed to render', () => {
 
     expect(errors(diagnostics)).toEqual([]);
     expect(svg.querySelectorAll('path').length).toBeGreaterThan(0);
+  });
+
+  it('renders <br/> labels as real line breaks in every AI-frequent family', async () => {
+    const cases: Record<string, { source: string; parts: string[] }> = {
+      gantt: {
+        source: 'gantt\n  section S\n  Task one<br/>Task two :done, 2024-01-01, 30d',
+        parts: ['Task one', 'Task two'],
+      },
+      pie: {
+        source: 'pie\n  "slice one<br/>slice two" : 1\n  "b" : 2',
+        parts: ['slice one', 'slice two'],
+      },
+      quadrant: {
+        source: 'quadrantChart\n  Point A<br/>Point B: [0.3, 0.6]',
+        parts: ['Point A', 'Point B'],
+      },
+      kanban: {
+        source: 'kanban\n  done[A]\n    t1[Card one<br/>Card two]',
+        parts: ['Card one', 'Card two'],
+      },
+      xychart: {
+        source: 'xychart-beta\n  title "Chart one<br/>Chart two"\n  x-axis [a, b]\n  y-axis 0 --> 10\n  bar [1, 2]',
+        parts: ['Chart one', 'Chart two'],
+      },
+      treemap: {
+        source: 'treemap-beta\n"Root"\n  "Leaf one<br/>Leaf two": 10',
+        parts: ['Leaf one', 'Leaf two'],
+      },
+      sankey: {
+        source: 'sankey-beta\nNode one<br/>Node two,B,10\nB,C,5',
+        parts: ['Node one', 'Node two'],
+      },
+    };
+
+    for (const [family, { source, parts }] of Object.entries(cases)) {
+      const { svg, diagnostics } = await render(source);
+      expect(errors(diagnostics), family).toEqual([]);
+      const visible = svg.textContent ?? '';
+      expect(visible, family).toContain(parts[0]);
+      expect(visible, family).toContain(parts[1]);
+      // The break must be drawn as separate tspan lines, never literal markup.
+      expect(visible, family).not.toContain('<br');
+      const labelled = [...svg.querySelectorAll('text')]
+        .filter(text => parts.every(part => (text.textContent ?? '').includes(part)));
+      expect(labelled.length, family).toBeGreaterThan(0);
+      expect(
+        Math.max(...labelled.map(text => text.querySelectorAll('tspan').length)),
+        `${family} label should split into tspans`,
+      ).toBeGreaterThanOrEqual(2);
+    }
   });
 
   it('still blocks genuinely unsafe style values', async () => {

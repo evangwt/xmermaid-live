@@ -1608,7 +1608,10 @@ test('@cross-browser renders partial ZenUML calls and returns with distinct edge
   await expect(item).toHaveAttribute('data-diagram-status', 'partial');
   await expect(preview).toContainText('Authenticate');
   await expect(preview).toContainText('Token');
-  await expect(preview.locator('.edge path').nth(1)).toHaveAttribute('stroke-dasharray', '5,5');
+  // ZenUML lays out as a sequence dialect: the call stays solid on its
+  // lifeline, the return goes dashed.
+  await expect(preview.locator('.sequence-message-line').first()).not.toHaveAttribute('stroke-dasharray');
+  await expect(preview.locator('.sequence-message-line').nth(1)).toHaveAttribute('stroke-dasharray');
 });
 
 test('switches to exactly one panel and preserves focus at a phone viewport', async ({ page }) => {
