@@ -1,5 +1,5 @@
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { getSupportMatrix } from '@evangwt/xmermaid';
 import { encodeShareState } from '@evangwt/xmermaid/editor';
 
@@ -8,7 +8,8 @@ const DEPLOYMENT_PREFIXES = ['/', '/xmermaid-live/'] as const;
 const DIST_ASSET_NAMES = readdirSync(new URL('../dist/assets/', import.meta.url), { withFileTypes: true })
   .filter(entry => entry.isFile())
   .map(entry => entry.name);
-const DIST_JS_ASSET = singleDistAsset('.js');
+const DIST_JS_ASSETS = distAssets('.js');
+const DIST_ENTRY_JS_ASSET = entryDistAsset();
 const DIST_CSS_ASSET = singleDistAsset('.css');
 const ALLOWED_STATIC_PATHS = new Set(DEPLOYMENT_PREFIXES.flatMap(prefix => [
   prefix,
@@ -280,11 +281,26 @@ async function loadDeployment(page: Page, prefix: '/' | '/xmermaid-live/'): Prom
   }
 
   const documentUrl = onlyUrl(requests, url => url.pathname === prefix, 'document');
-  const js = onlyUrl(requests, url => url.pathname === `${prefix}assets/${DIST_JS_ASSET}`, 'JavaScript');
+  const js = onlyUrl(requests, url => url.pathname === `${prefix}assets/${DIST_ENTRY_JS_ASSET}`, 'entry JavaScript');
   const css = onlyUrl(requests, url => url.pathname === `${prefix}assets/${DIST_CSS_ASSET}`, 'CSS');
   const wasm = onlyUrl(requests, url => url.pathname === wasmPath, 'WASM');
 
-  for (const url of [documentUrl, js, css, wasm]) expect(url.search).toBe('');
+  // The application is split into cacheable chunks (entry + renderer SDK +
+  // editor stack). A deployment must load every chunk, nothing beyond them,
+  // and each chunk exactly once — a preload/import mismatch that re-downloads
+  // a chunk is exactly the regression this catches.
+  const jsRequests = requests
+    .filter(url => url.pathname.startsWith(`${prefix}assets/`) && url.pathname.endsWith('.js'));
+  const jsRequestCounts = new Map<string, number>();
+  for (const url of jsRequests) jsRequestCounts.set(url.pathname, (jsRequestCounts.get(url.pathname) ?? 0) + 1);
+  expect([...jsRequestCounts.keys()].sort(), 'expected exactly the production JavaScript chunks').toEqual(
+    [...DIST_JS_ASSETS.map(name => `${prefix}assets/${name}`)].sort(),
+  );
+  for (const [pathname, count] of jsRequestCounts) {
+    expect(count, `JavaScript chunk ${pathname} requested more than once`).toBe(1);
+  }
+
+  for (const url of [documentUrl, js, css, wasm, ...jsRequests]) expect(url.search).toBe('');
   return { css, js, wasm };
 }
 
@@ -294,12 +310,29 @@ function onlyUrl(urls: URL[], matches: (url: URL) => boolean, label: string): UR
   return matching[0]!;
 }
 
-function singleDistAsset(extension: string): string {
+function distAssets(extension: string): string[] {
   const matching = DIST_ASSET_NAMES.filter(name => name.endsWith(extension));
+  if (matching.length === 0) {
+    throw new Error(`Expected at least one ${extension} file in dist/assets.`);
+  }
+  return matching;
+}
+
+function singleDistAsset(extension: string): string {
+  const matching = distAssets(extension);
   if (matching.length !== 1) {
     throw new Error(`Expected exactly one ${extension} file in dist/assets, found ${matching.length}.`);
   }
   return matching[0]!;
+}
+
+// The entry chunk is whatever module script the built index.html loads; the
+// other JavaScript chunks are vendor groups keyed by their group names.
+function entryDistAsset(): string {
+  const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+  const entry = html.match(/<script type="module" crossorigin src="\.\/assets\/([^"]+)"><\/script>/);
+  if (!entry?.[1]) throw new Error('Expected a module entry script in dist/index.html.');
+  return entry[1];
 }
 
 interface ViewportRect {
@@ -1859,12 +1892,12 @@ test('boots the same production build at the domain root and subpath @cross-brow
   const expectPrivateRequests = monitorPrivacy(page);
 
   const rootAssets = await loadDeployment(page, '/');
-  expect(rootAssets.js.pathname).toBe(`/assets/${DIST_JS_ASSET}`);
+  expect(rootAssets.js.pathname).toBe(`/assets/${DIST_ENTRY_JS_ASSET}`);
   expect(rootAssets.css.pathname).toBe(`/assets/${DIST_CSS_ASSET}`);
   expect(rootAssets.wasm.pathname).toBe('/xmermaid_wasm_bg.wasm');
 
   const subpathAssets = await loadDeployment(page, '/xmermaid-live/');
-  expect(subpathAssets.js.pathname).toBe(`/xmermaid-live/assets/${DIST_JS_ASSET}`);
+  expect(subpathAssets.js.pathname).toBe(`/xmermaid-live/assets/${DIST_ENTRY_JS_ASSET}`);
   expect(subpathAssets.css.pathname).toBe(`/xmermaid-live/assets/${DIST_CSS_ASSET}`);
   expect(subpathAssets.wasm.pathname).toBe('/xmermaid-live/xmermaid_wasm_bg.wasm');
   expectPrivateRequests();

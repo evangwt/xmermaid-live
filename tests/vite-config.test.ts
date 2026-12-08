@@ -27,4 +27,18 @@ describe('Vite development configuration', () => {
       `<meta content="${installed.version}">`,
     );
   });
+
+  it('splits the renderer SDK and the editor stack into separately cacheable chunks', async () => {
+    const resolved = await resolveConfig(config, 'build', 'production');
+    const outputs = resolved.build.rolldownOptions?.output;
+    const output = Array.isArray(outputs) ? outputs[0] : outputs;
+    const groups = output?.codeSplitting;
+
+    if (typeof groups !== 'object' || groups === null || !Array.isArray(groups.groups)) {
+      throw new Error('Production build is missing the vendor codeSplitting groups.');
+    }
+    const names = groups.groups.map(group => group.name);
+    expect(names).toContain('xmermaid');
+    expect(names).toContain('editor');
+  });
 });
