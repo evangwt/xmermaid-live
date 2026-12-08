@@ -1,5 +1,6 @@
 import { encodeShareState, exportDiagram, type ExportRequest } from '@evangwt/xmermaid/editor';
-import { analyzeSupport, type ArrowStyle, type CurveStyle, type SourceRange, type ThemeColors } from '@evangwt/xmermaid';
+import { type ArrowStyle, type CurveStyle, type SourceRange, type ThemeColors } from '@evangwt/xmermaid';
+import { SupportAnalyzer, type SupportCapability } from './support-cache';
 import type { PreviewRenderer, PreviewSnapshot } from './preview-runtime';
 import { PreviewRuntime } from './preview-runtime';
 import { DocumentPreview } from './document-preview';
@@ -267,6 +268,11 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
       if (actionStatus.textContent === message) actionStatus.textContent = '';
     }, 3600);
   };
+
+  // Memoizes the per-source support scan; the list, signature, and diagnostics
+  // all read it every update, so each diagram source is scanned once, not 2N+1
+  // times per keystroke.
+  const support = new SupportAnalyzer();
 
   const renderer = options.renderer ?? createRenderSource();
   const runtime = new PreviewRuntime(
@@ -567,7 +573,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
       ? `${locale}\u0000${state.text}`
       : JSON.stringify([locale, state.document.diagrams.map(diagram => [
         diagram.diagramType,
-        analyzeSupport(diagram.source).status,
+        support.analyze(diagram.source).status,
         diagram.range.startLine,
       ])]);
     if (signature === renderedListSignature) {
@@ -595,7 +601,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
         button.dataset.diagramItem = '';
         button.dataset.diagramIndex = String(index);
         button.dataset.diagramType = diagram.diagramType;
-        const capability = analyzeSupport(diagram.source);
+        const capability = support.analyze(diagram.source);
         button.dataset.diagramStatus = capability.status;
         button.className = 'diagram-item';
         button.setAttribute('aria-current', String(index === state.selectedIndex));
@@ -754,7 +760,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     const current = selectedDiagram(state);
     let hasRecovery = false;
     if (current) {
-      const recovery = capabilityRecovery(current, t);
+      const recovery = capabilityRecovery(current, support, t);
       if (recovery) {
         diagnostics.append(recovery);
         hasRecovery = true;
@@ -1377,16 +1383,16 @@ function diagramTypeLabel(diagramType: string, source: string | undefined, trans
   return source?.trim().split(/\s+/, 1)[0] || translate('type.unknown');
 }
 
-function diagramStatusLabel(status: ReturnType<typeof analyzeSupport>['status'], translate: Translate): string {
+function diagramStatusLabel(status: SupportCapability['status'], translate: Translate): string {
   if (status === 'supported') return translate('support.supported');
   if (status === 'partial') return translate('support.partial');
   if (status === 'planned') return translate('support.planned');
   return translate('support.unknown');
 }
 
-function capabilityRecovery(diagram: ReturnType<typeof selectedDiagram>, translate: Translate): HTMLElement | null {
+function capabilityRecovery(diagram: ReturnType<typeof selectedDiagram>, support: SupportAnalyzer, translate: Translate): HTMLElement | null {
   if (!diagram) return null;
-  const capability = analyzeSupport(diagram.source);
+  const capability = support.analyze(diagram.source);
   if (capability.status === 'supported') return null;
 
   const recovery = document.createElement('div');
