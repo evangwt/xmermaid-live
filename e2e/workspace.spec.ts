@@ -1902,3 +1902,14 @@ test('boots the same production build at the domain root and subpath @cross-brow
   expect(subpathAssets.wasm.pathname).toBe('/xmermaid-live/xmermaid_wasm_bg.wasm');
   expectPrivateRequests();
 });
+
+test('ships the WASM pipeline once, beside index.html', () => {
+  // The SDK's default loader would make the bundler emit a second, hashed
+  // copy of the 1.4 MB pipeline beside the chunks; the app hands the SDK its
+  // own loader, so that copy would be uploaded with every deploy and never
+  // requested.
+  expect(DIST_ASSET_NAMES.filter(name => name.endsWith('.wasm'))).toEqual([]);
+  expect(readFileSync(new URL('../dist/xmermaid_wasm_bg.wasm', import.meta.url))).toEqual(
+    readFileSync(new URL('../node_modules/@evangwt/xmermaid/dist/xmermaid_wasm_bg.wasm', import.meta.url)),
+  );
+});

@@ -11,6 +11,10 @@ export function replaceProductIdentityTokens(html: string): string {
   return html.replaceAll('__XMERMAID_VERSION__', xmermaidVersion);
 }
 
+function isSdkWasm(fileName: string): boolean {
+  return fileName === 'node_modules/@evangwt/xmermaid/dist/xmermaid_wasm_bg.wasm';
+}
+
 export default defineConfig({
   base: './',
   define: {
@@ -21,6 +25,22 @@ export default defineConfig({
       name: 'xmermaid-live-product-identity',
       transformIndexHtml(html) {
         return replaceProductIdentityTokens(html);
+      },
+    },
+    {
+      // The SDK's WASM loader falls back to `new URL('xmermaid_wasm_bg.wasm',
+      // import.meta.url)`, which makes the bundler emit a hashed copy of the
+      // 1.4 MB pipeline beside the chunks. This app never takes that path —
+      // it hands the SDK its own loader (src/render-source.ts) and serves the
+      // pipeline once, from the deployment root — so the copy is dropped here
+      // instead of being uploaded with every deploy.
+      name: 'xmermaid-live-single-wasm',
+      generateBundle(_options, bundle) {
+        for (const [fileName, output] of Object.entries(bundle)) {
+          if (output.type === 'asset' && output.originalFileNames.some(isSdkWasm)) {
+            delete bundle[fileName];
+          }
+        }
       },
     },
   ],
