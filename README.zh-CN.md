@@ -195,7 +195,7 @@ npm run test:diagrams -- --browser=chromium --runs=2
 npm run build
 ```
 
-`dist/` 使用相对 URL —— 可部署在域名根路径或 `/xmermaid-live/` 等子路径。构建后无需服务器 API、Node 进程或 Rust 工具链。
+`dist/` 使用相对 URL —— 可部署在域名根路径或 `/xmermaid-live/` 等子路径，并通过以 `/` 结尾的地址提供访问：所有资源都相对页面寻址，主机若直接响应不带斜杠的 `/xmermaid-live`，浏览器会到上一级目录去找入口脚本（GitHub Pages 会自行重定向到带斜杠的形式）。构建后无需服务器 API、Node 进程或 Rust 工具链。
 
 **搜索与 AI 检索** —— 首页内置中英文元数据、如实描述的 SoftwareApplication 结构化数据、站点地图、爬虫规则与 `llms.txt`。
 

@@ -195,7 +195,7 @@ Renders one complex example per diagram family (`scripts/diagram-matrix/examples
 npm run build
 ```
 
-`dist/` uses relative URLs — deploy it at a domain root or under a path like `/xmermaid-live/`. No server API, Node process, or Rust toolchain needed after the build.
+`dist/` uses relative URLs — deploy it at a domain root or under a path like `/xmermaid-live/`, and serve it at an address that ends in `/`: every asset is addressed relative to the page, so a host that answers `/xmermaid-live` without the slash sends the browser looking for the entry script one directory up (GitHub Pages redirects to the slash form by itself). No server API, Node process, or Rust toolchain needed after the build.
 
 **Search and AI discovery** — the homepage ships Chinese/English metadata, truthful SoftwareApplication structured data, a sitemap, crawler rules, and `llms.txt`.
 
