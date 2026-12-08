@@ -172,10 +172,11 @@ const SHELL = `
 const MAX_SHARE_HASH_LENGTH = 50_000;
 const COMPACT_LAYOUT_QUERY = '(max-width: 1024px)';
 
-// A full document scan costs hundreds of milliseconds on large inputs (measured
-// ≈0.5s per megabyte), so past this size document edits are re-extracted once
-// typing pauses rather than on every keystroke. The editor stays immediate and
-// the diagram list, preview, and persistence catch up a moment later.
+// A document edit re-extracts the whole text — a linear scan, measured at
+// ≈40 ms per megabyte of diagrams — and then rebuilds the diagram list. Past
+// this size both wait until typing pauses rather than running on every
+// keystroke. The editor stays immediate and the diagram list, preview, and
+// persistence catch up a moment later.
 const DEFERRED_EXTRACTION_THRESHOLD = 100_000;
 const DEFERRED_EXTRACTION_DELAY_MS = 180;
 

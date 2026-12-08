@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { extractDiagrams, replaceDiagramSource } from '../src/diagram-extract';
+import {
+  extractDiagrams,
+  mergeDiagramCandidates,
+  replaceDiagramSource,
+  type DiagramCandidate,
+} from '../src/diagram-extract';
 
 // \p{...} without the u flag silently degrades to a literal 'p', so every
 // unicode pattern in the table is checked for the flag.
@@ -567,3 +572,196 @@ describe('replaceDiagramSource', () => {
     expect(next.document.diagnostics.some(diagnostic => diagnostic.code === 'diagram_not_found')).toBe(true);
   });
 });
+
+describe('mergeDiagramCandidates', () => {
+  it('matches the pairwise rule it replaced on random candidates', () => {
+    // The rule as first written compared every pair. It is the definition the
+    // binary-search merge has to reproduce: an exact fence survives unless two
+    // or more loose candidates reach into it, and a loose candidate survives
+    // only when nothing kept before it touches it.
+    for (let seed = 1; seed <= 3_000; seed += 1) {
+      const { strict, fenced, raw } = randomCandidates(seed);
+
+      expect(labels(mergeDiagramCandidates(strict, fenced, raw)), `seed ${seed}`)
+        .toEqual(labels(pairwiseMerge(strict, fenced, raw)));
+    }
+  });
+
+  it('reads each candidate a bounded number of times, however many there are', () => {
+    // Offset reads stand in for work. Comparing every pair reads thousands per
+    // candidate at this size; the merge stays within a few binary searches.
+    const reads = { count: 0 };
+    const size = 2_000;
+    // Every bare block reaches into the next exact fence, so only the fences
+    // survive: two candidates per step, none of the work proportional to them.
+    const strict = countedCandidates(reads, 's', size, 0);
+    const fenced = countedCandidates(reads, 'f', size, 4);
+    const raw = countedCandidates(reads, 'r', size, 6);
+
+    const merged = mergeDiagramCandidates(strict, fenced, raw);
+
+    expect(merged).toHaveLength(size * 2);
+    expect(reads.count / (size * 3)).toBeLessThan(256);
+  });
+
+  it('keeps the earlier bare block when a later one pulls its start behind it', () => {
+    // The second block's front matter reaches back over the first block, so
+    // bare blocks do not arrive sorted by start. The block found first wins.
+    const text = [
+      '---',
+      'title: front',
+      'timeline',
+      '  A: Task',
+      '---',
+      'gitGraph',
+      '  commit t1',
+    ].join('\n');
+    const document = extractDiagrams(text);
+
+    expect(document.diagrams.map(diagram => diagram.source)).toEqual(['timeline\n  A: Task']);
+  });
+
+  it('returns disjoint candidates in source order on random documents', () => {
+    for (let seed = 1; seed <= 1_500; seed += 1) {
+      const text = randomDocument(seed);
+      const { diagrams } = extractDiagrams(text);
+
+      for (const [index, diagram] of diagrams.entries()) {
+        // Upstream's exact fence spans the indentation of its first line; the
+        // source is the text under the range, trimmed.
+        expect(text.slice(diagram.range.startOffset, diagram.range.endOffset).trim(), `seed ${seed}`)
+          .toBe(diagram.source);
+        if (index === 0) continue;
+        const previous = diagrams[index - 1]!;
+        expect(previous.range.endOffset <= diagram.range.startOffset, `seed ${seed}: overlapping ranges`)
+          .toBe(true);
+      }
+    }
+  });
+});
+
+function overlaps(left: DiagramCandidate, right: DiagramCandidate): boolean {
+  return left.startOffset < right.endOffset && right.startOffset < left.endOffset;
+}
+
+function pairwiseMerge(
+  strict: DiagramCandidate[],
+  fenced: DiagramCandidate[],
+  raw: DiagramCandidate[],
+): DiagramCandidate[] {
+  const loose = [...fenced, ...raw];
+  const candidates = strict.filter(
+    accepted => loose.filter(candidate => overlaps(accepted, candidate)).length < 2,
+  );
+  for (const candidate of loose) {
+    if (!candidates.some(accepted => overlaps(accepted, candidate))) candidates.push(candidate);
+  }
+  return candidates.sort((left, right) => left.startOffset - right.startOffset);
+}
+
+// Candidates start-to-end in a stable order, so that two merges which keep the
+// same ones compare equal whatever order they appended them in.
+function labels(candidates: DiagramCandidate[]): string[] {
+  return candidates
+    .slice()
+    .sort((left, right) => left.startOffset - right.startOffset || left.source.localeCompare(right.source))
+    .map(candidate => candidate.source);
+}
+
+// Candidates with the shapes the recognizers produce: exact fences sorted and
+// disjoint, loose fences ending in order, and bare blocks ending in order while
+// their starts may step back (front matter pulls them behind an earlier block).
+function randomCandidates(seed: number): {
+  strict: DiagramCandidate[];
+  fenced: DiagramCandidate[];
+  raw: DiagramCandidate[];
+} {
+  const next = seeded(seed);
+  const span = 220;
+  return {
+    strict: disjointCandidates(next, span, Math.floor(next() * 16)),
+    fenced: disjointCandidates(next, span, Math.floor(next() * 16)),
+    raw: steppingBackCandidates(next, Math.floor(next() * 16)),
+  };
+}
+
+function disjointCandidates(next: () => number, span: number, count: number): DiagramCandidate[] {
+  const candidates: DiagramCandidate[] = [];
+  let end = 0;
+  for (let index = 0; index < count; index += 1) {
+    const start = Math.floor(next() * span);
+    const length = next() < 0.08 ? 0 : 1 + Math.floor(next() * 30);
+    if (start < end) continue;
+    end = start + length;
+    candidates.push(candidate(`s${candidates.length}`, start, end));
+  }
+  return candidates;
+}
+
+function steppingBackCandidates(next: () => number, count: number): DiagramCandidate[] {
+  const candidates: DiagramCandidate[] = [];
+  let end = 0;
+  for (let index = 0; index < count; index += 1) {
+    const nextEnd = end + 1 + Math.floor(next() * 30);
+    // The start is anywhere up to this candidate's end, so it may sit before
+    // the previous candidate's start or even before the text begins.
+    const start = Math.max(0, nextEnd - Math.floor(next() * 60));
+    end = nextEnd;
+    candidates.push(candidate(`r${candidates.length}`, start, end));
+  }
+  return candidates;
+}
+
+function candidate(source: string, startOffset: number, endOffset: number): DiagramCandidate {
+  return { source, startOffset, endOffset, origin: 'raw-mermaid-block', language: null };
+}
+
+function countedCandidates(
+  reads: { count: number },
+  prefix: string,
+  count: number,
+  shift: number,
+): DiagramCandidate[] {
+  const candidates: DiagramCandidate[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const startOffset = index * 10 + shift;
+    const endOffset = startOffset + (prefix === 'r' ? 6 : 4);
+    candidates.push({
+      get startOffset() {
+        reads.count += 1;
+        return startOffset;
+      },
+      get endOffset() {
+        reads.count += 1;
+        return endOffset;
+      },
+      source: `${prefix}${index}`,
+      origin: 'raw-mermaid-block',
+      language: null,
+    });
+  }
+  return candidates;
+}
+
+function randomDocument(seed: number): string {
+  const next = seeded(seed);
+  const lines = [
+    'flowchart TD', 'sequenceDiagram', 'gitGraph', 'timeline', 'gantt', 'mindmap', 'stateDiagram-v2',
+    '  A --> B', 'participant A', 'commit t1', 'section One', 'and more', 'A-->B',
+    '```', '```mermaid', '~~~', '~~~mermaid', '```txt',
+    '---', 'title: front', '%% comment', '', 'Some prose here.', '# Heading', '- list item',
+  ];
+  return Array.from({ length: 4 + Math.floor(next() * 60) }, () => lines[Math.floor(next() * lines.length)])
+    .join('\n');
+}
+
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = state;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}

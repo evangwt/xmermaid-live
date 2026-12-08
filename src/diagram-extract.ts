@@ -16,10 +16,10 @@ import {
 // ishikawa causes, and unindented tree children are indistinguishable from
 // prose, and diagram content inside a non-neutral fence (```js) stays code.
 //
-// The scan runs on every keystroke and is linear; the e2e capacity test keeps
-// a thousand-diagram document honest.
+// The scan runs on every keystroke below a size threshold and is linear in
+// the text; the e2e capacity test keeps a thousand-diagram document honest.
 
-interface DiagramCandidate {
+export interface DiagramCandidate {
   startOffset: number;
   endOffset: number;
   source: string;
@@ -117,8 +117,7 @@ function extractFromText(text: string): DiagramDocument {
   const lines = textLines(text);
 
   // Upstream reports a whole-document raw block for content that merely opens
-  // with a diagram header, which the line scan below partitions better: exact
-  // fences stay authoritative and loose candidates only fill the gaps.
+  // with a diagram header, which the line scan below partitions better.
   const strictCandidates: DiagramCandidate[] = strict.diagrams
     .filter(diagram => diagram.origin === 'markdown-fence')
     .map(diagram => ({
@@ -129,21 +128,102 @@ function extractFromText(text: string): DiagramDocument {
       language: diagram.language,
     }));
 
-  const loose = [...looseFenceCandidates(text, lines), ...rawBlockCandidates(text, lines)];
-
-  // A declared fence the loose layer split into several diagrams (one ```mermaid
-  // fence holding two) must replace upstream's single whole-fence block, or the
-  // merge would keep them glued into one diagram that cannot render.
-  const candidates = strictCandidates.filter(
-    accepted => loose.filter(candidate => overlaps(accepted, candidate)).length < 2,
+  const candidates = mergeDiagramCandidates(
+    strictCandidates,
+    looseFenceCandidates(text, lines),
+    rawBlockCandidates(text, lines),
   );
-  for (const candidate of loose) {
-    if (!candidates.some(accepted => overlaps(accepted, candidate))) candidates.push(candidate);
-  }
-
-  candidates.sort((left, right) => left.startOffset - right.startOffset);
   const diagrams = candidates.map((candidate, index) => toDiagramBlock(candidate, index, lineStarts));
   return { text, diagrams, diagnostics: strict.diagnostics };
+}
+
+// Merges upstream's exact fences with the loose candidates. Exact fences stay
+// authoritative and loose candidates only fill the gaps, except for a declared
+// fence the loose layer split into several diagrams (one ```mermaid fence
+// holding two): it replaces upstream's single whole-fence block, or the merge
+// would keep them glued into one diagram that cannot render. Fences are
+// offered before bare blocks, so a bare block that reaches into a fence
+// (mixed ``` and ~~~ markers let the two recognizers disagree about where a
+// fence ends) loses to the fence.
+//
+// The merge relies on how the lists arrive: upstream's fences are sorted and
+// never overlap one another, loose fences come in document order, and each
+// loose list walks the text once, so its candidates end in order even where a
+// bare block's front matter pulls its start back behind an earlier block.
+// Binary searches over those orders keep the merge near linear; comparing
+// every pair instead cost three quarters of the whole scan on a
+// ten-thousand-diagram document.
+export function mergeDiagramCandidates(
+  strict: readonly DiagramCandidate[],
+  fenced: readonly DiagramCandidate[],
+  raw: readonly DiagramCandidate[],
+): DiagramCandidate[] {
+  // How many loose candidates reach into each exact fence.
+  const coveredBy = new Uint32Array(strict.length);
+  for (const candidates of [fenced, raw]) {
+    for (const candidate of candidates) {
+      const first = firstWhere(strict.length, index => strict[index]!.endOffset <= candidate.startOffset);
+      const last = firstWhere(strict.length, index => strict[index]!.startOffset < candidate.endOffset);
+      for (let index = first; index < last; index += 1) coveredBy[index]! += 1;
+    }
+  }
+
+  const keptFences = strict.filter((_, index) => coveredBy[index]! < 2);
+  const keptLooseFences = keepUncovered(fenced, keptFences);
+  const keptBlocks = keepUncovered(raw, mergeSorted(keptFences, keptLooseFences));
+  return [...keptFences, ...keptLooseFences, ...keptBlocks].sort((left, right) => left.startOffset - right.startOffset);
+}
+
+// The candidates of one loose list that touch nothing kept before them: no
+// exact fence, no earlier loose fence (`authoritative`, sorted by start and
+// non-overlapping), and no candidate of their own list. The loose candidates
+// end in order, so the first authoritative candidate ending past a start and
+// the last kept candidate are the only two that can reach a candidate.
+function keepUncovered(
+  candidates: readonly DiagramCandidate[],
+  authoritative: readonly DiagramCandidate[],
+): DiagramCandidate[] {
+  const kept: DiagramCandidate[] = [];
+  for (const candidate of candidates) {
+    const index = firstWhere(
+      authoritative.length,
+      position => authoritative[position]!.endOffset <= candidate.startOffset,
+    );
+    const reaching = authoritative[index];
+    const previous = kept[kept.length - 1];
+    const touched = (reaching !== undefined && reaching.startOffset < candidate.endOffset)
+      || (previous !== undefined && previous.endOffset > candidate.startOffset);
+    if (!touched) kept.push(candidate);
+  }
+  return kept;
+}
+
+// Index of the first entry of a sorted list that `accepted` rejects.
+function firstWhere(length: number, accepted: (index: number) => boolean): number {
+  let low = 0;
+  let high = length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (accepted(middle)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+// Two lists sorted by start, interleaved.
+function mergeSorted(
+  left: readonly DiagramCandidate[],
+  right: readonly DiagramCandidate[],
+): DiagramCandidate[] {
+  const merged: DiagramCandidate[] = [];
+  let leftIndex = 0;
+  let rightIndex = 0;
+  while (leftIndex < left.length && rightIndex < right.length) {
+    merged.push(left[leftIndex]!.startOffset <= right[rightIndex]!.startOffset
+      ? left[leftIndex++]!
+      : right[rightIndex++]!);
+  }
+  return merged.concat(left.slice(leftIndex), right.slice(rightIndex));
 }
 
 export function replaceDiagramSource(
@@ -490,10 +570,6 @@ function countDiagramHeaders(source: string): number {
     if (trimmed !== '' && detectDiagramType(trimmed) !== 'unknown') count += 1;
   }
   return count;
-}
-
-function overlaps(left: DiagramCandidate, right: DiagramCandidate): boolean {
-  return left.startOffset < right.endOffset && right.startOffset < left.endOffset;
 }
 
 function toDiagramBlock(candidate: DiagramCandidate, index: number, lineStarts: number[]): DiagramBlock {
