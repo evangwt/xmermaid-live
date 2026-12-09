@@ -1213,8 +1213,11 @@ test('styles the capability recovery copy control as a workspace action', async 
   const button = page.getByRole('button', { name: '复制复现源码' });
   await expect(button).toBeVisible();
   await expect(button).toHaveCSS('border-radius', '8px');
-  const style = await button.evaluate(element => {
-    const computed = getComputedStyle(element);
+  // Each render rebuilds this control, and a handle to the button it replaced
+  // computes to empty strings: query and read it in a single step.
+  const style = await page.locator('.app-shell').evaluate(shell => {
+    const copy = shell.querySelector<HTMLElement>('button[data-copy-repro]')!;
+    const computed = getComputedStyle(copy);
     return { background: computed.backgroundColor, borderRadius: computed.borderRadius, color: computed.color };
   });
 
