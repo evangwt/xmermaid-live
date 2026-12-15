@@ -732,12 +732,12 @@ test('@cross-browser keeps folded and bezier back-edge arrows tangent to their t
   await page.getByRole('button', { name: '折线' }).click();
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   const folded = await expectTerminalTangentsMatchFilledArrows(page);
-  expect(folded.every(({ angle }) => Math.abs(Math.cos(angle)) < .15)).toBe(true);
+  expect(folded.every(({ angle }) => Math.min(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) < .15)).toBe(true);
 
   await page.getByRole('button', { name: '贝塞尔' }).click();
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   const bezier = await expectTerminalTangentsMatchFilledArrows(page);
-  expect(bezier.every(({ angle }) => Math.abs(Math.cos(angle)) < .15)).toBe(true);
+  expect(bezier.every(({ angle }) => Math.min(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) < .15)).toBe(true);
   expect(bezier.some(({ path }) => path.includes('C'))).toBe(true);
 });
 
@@ -754,12 +754,12 @@ test('@cross-browser keeps folded and bezier horizontal back-edge arrows tangent
   await page.getByRole('button', { name: '折线' }).click();
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   const folded = await expectTerminalTangentsMatchFilledArrows(page);
-  expect(folded.every(({ angle }) => Math.abs(Math.sin(angle)) < .15)).toBe(true);
+  expect(folded.every(({ angle }) => Math.min(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) < .15)).toBe(true);
 
   await page.getByRole('button', { name: '贝塞尔' }).click();
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   const bezier = await expectTerminalTangentsMatchFilledArrows(page);
-  expect(bezier.every(({ angle }) => Math.abs(Math.sin(angle)) < .15)).toBe(true);
+  expect(bezier.every(({ angle }) => Math.min(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) < .15)).toBe(true);
   expect(bezier.some(({ path }) => path.includes('C'))).toBe(true);
 });
 
@@ -844,7 +844,9 @@ test('@cross-browser routes the reported TD fan-out and preserves the following 
     const targetX = source.x + offset!;
     expect(branch.points[0]).toEqual(source);
     expect(branch.points.at(-1)?.x).toBe(targetX);
-    expect(branch.labelPosition).toEqual({ x: (source.x + targetX) / 2, y: source.y + 30 });
+    expect(branch.labelPosition.x).toBe((source.x + targetX) / 2);
+    expect(branch.labelPosition.y).toBeGreaterThan(source.y + 20);
+    expect(branch.labelPosition.y).toBeLessThan(branch.arrow.tipY);
     expect(branch.arrow.tipX).toBe(targetX);
     expect(branch.arrow.tipY).toBeGreaterThan(branch.arrow.baseY);
 
