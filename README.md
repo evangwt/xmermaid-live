@@ -86,7 +86,7 @@ Extraction is only useful if the workspace treats the document as many diagrams.
 - **Selection that stays put** — while you edit, the selected diagram is tracked by matching content, so the preview doesn't jump to a different diagram under your cursor.
 - **Per-diagram output** — export SVG/PNG, share, and copy reproduction source apply to the diagram you have selected.
 
-On first visit the workbench opens preloaded with a **33-diagram sample document** — one diagram per supported family, drawn entirely by its own renderer, including one deliberately fence-less diagram to demonstrate bare extraction.
+On first visit the workbench opens preloaded with a **35-diagram sample document** — covering all 32 supported families plus extra flowchart examples for fenced and bare extraction, drawn entirely by its own renderer, including one deliberately fence-less diagram to demonstrate automatic recognition.
 
 ## Honest, per diagram
 
@@ -145,16 +145,17 @@ Vite prints a local URL (usually `http://localhost:5173`) — the same workbench
 
 ## Diagram examples
 
-Twelve of the thirty supported families, each rendered by the tool itself and exported as SVG — no hand-drawn mockups:
+Twelve of the thirty-two supported families, each rendered by the tool itself and exported as SVG — no hand-drawn mockups:
 
 ![A gallery of twelve diagram families rendered by xmermaid: flowchart, sequence, class, ER, Gantt, pie, mindmap, quadrant, sankey, xychart, treemap, and Wardley](https://raw.githubusercontent.com/evangwt/xmermaid-live/main/docs/assets/diagram-gallery.png)
 
 ## The renderer behind it
 
-Powered by [`@evangwt/xmermaid`](https://github.com/evangwt/xmermaid), a Rust/WASM renderer whose machine-readable matrix covers the **Mermaid 11.16.0 catalog (30 documented families)**.
+Powered by [`@evangwt/xmermaid`](https://github.com/evangwt/xmermaid) 1.1.0, a Rust/WASM renderer whose machine-readable matrix covers **32 native diagram families**, using Mermaid 11.16.0 as its public syntax reference and adding native `usecase` and `railroad` (EBNF) rendering in 1.1.0.
 
 - **Fully supported:** User Journey, Gantt, Pie.
-- **Partial (documented subsets):** flowchart, swimlanes, sequence, class, state, ER, quadrant, requirement, gitGraph, C4, mindmap, timeline, ZenUML, sankey, xychart, block, packet, kanban, architecture, radar, event-modeling, treemap, Venn, Ishikawa, Wardley, Cynefin, treeview.
+- **Partial (documented subsets):** flowchart, swimlanes, sequence, class, state, ER, quadrant, requirement, gitGraph, C4, mindmap, timeline, ZenUML, sankey, xychart, block, packet, kanban, architecture, radar, event-modeling, treemap, Venn, Ishikawa, Wardley, Cynefin, treeview, usecase, railroad.
+- **Complex-data improvements in 1.1.0:** flowchart adds a large set of device, industry, document, and card shapes plus fuller compound-group membership and supported local directions; Gantt adds date, dependency, `until`, clock-axis, and vertical-marker handling; GitGraph gains clearer chronological ordering, mainline, branch tracks, and forks; ER, C4, Packet, Venn, Sankey, Quadrant, Radar, Wardley, and Block gain direction handling, collision avoidance, weighted regions, density-aware layout, long-label wrapping, bit-field notes, title/legend improvements, and nested groups. Space required by complex edge labels, back edges, and routing is included in layout and the final viewBox so text and connectors remain readable in dense data.
 
 Support follows the renderer's runtime diagnostics. Full contract: [renderer README](https://github.com/evangwt/xmermaid#what-renders-today). Builds pin an exact version — from `registry.npmjs.org` for released builds, or the gitignored `vendor/evangwt-xmermaid-<version>.tgz` while a version is ahead of its `npm publish`.
 
