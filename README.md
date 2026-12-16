@@ -202,3 +202,10 @@ npm run build
 ## License
 
 MIT. See [LICENSE](LICENSE).
+## Local development with the sibling SDK
+
+Build the neighboring `xmermaid` checkout, install Live's normal npm dependencies,
+then run `npm run dev:local` or `npm run build:local` in this checkout. These
+commands resync the local SDK before starting the existing dev/build workflow
+even after `npm ci`. They refuse version mismatches or incomplete builds.
+The registry dependency and lockfile used for release builds remain unchanged.

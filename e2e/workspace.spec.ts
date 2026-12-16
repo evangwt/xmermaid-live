@@ -522,9 +522,17 @@ test('keeps the compact desktop workspace visible and preserves editor focus thr
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('./');
 
+  const drawer = page.locator('[aria-controls="live-diagrams"]');
+  await expect(drawer).toHaveAttribute('aria-expanded','false');
+  await drawer.focus();
+  await page.keyboard.press('Enter');
+  await expect(drawer).toHaveAttribute('aria-expanded','true');
   for (const panel of ['list', 'edit', 'preview']) {
     await expect(page.locator(`[data-panel="${panel}"]`)).toBeVisible();
   }
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveAttribute('aria-expanded','false');
+  await expect(drawer).toBeFocused();
   await expect(page.locator('[data-document-editor] .cm-content')).toBeVisible();
   await expect(page.locator('[data-preview-zoom-value]')).toHaveText(/%$/);
 
@@ -560,7 +568,9 @@ test('keeps the compact desktop workspace visible and preserves editor focus thr
   });
   const fullscreen = page.getByRole('button', { name: '全屏预览' });
   const maximize = page.getByRole('button', { name: '最大化预览' });
-  expect(await fullscreen.locator('svg').innerHTML()).not.toBe(await maximize.locator('svg').innerHTML());
+  await expect(fullscreen.locator('svg:visible')).toHaveCount(1);
+  await expect(maximize.locator('svg:visible')).toHaveCount(1);
+  expect(await fullscreen.locator('svg:visible').innerHTML()).not.toBe(await maximize.locator('svg:visible').innerHTML());
   await fullscreen.click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-preview-maximized', 'true');
   await expect(page.locator('[data-preview-stage]')).toHaveAttribute('data-viewport-mode', 'fit');
@@ -611,7 +621,11 @@ test('extracts, switches, edits, shares, and exports real WASM diagrams', async 
   await expect(previewSvg).toContainText('First diagram');
   const firstMarkup = await previewSvg.evaluate(svg => svg.outerHTML);
 
+  const library = page.locator('[aria-controls="live-diagrams"]');
+  await library.click();
+  await expect(library).toHaveAttribute('aria-expanded','true');
   await page.locator('[data-diagram-item]').nth(1).click();
+  await expect(library).toHaveAttribute('aria-expanded','false');
   await expectEditorValue(page.getByRole('textbox', { name: '当前图表' }), /Second diagram/);
   await expect(previewSvg).toContainText('Second diagram');
   const secondMarkup = await previewSvg.evaluate(svg => svg.outerHTML);
@@ -623,6 +637,7 @@ test('extracts, switches, edits, shares, and exports real WASM diagrams', async 
   await expectEditorValue(page.getByRole('textbox', { name: '完整文本' }), /Browser\[Browser\] --> WASM\[WASM\]/);
   await expectEditorValue(page.getByRole('textbox', { name: '完整文本' }), /First\[First diagram\]/);
 
+  await page.locator('[data-mobile-more] > summary').click();
   await page.getByRole('button', { name: '分享' }).click();
   await expect(page).toHaveURL(/#xm=/);
   await page.reload();
@@ -643,6 +658,8 @@ test('extracts, switches, edits, shares, and exports real WASM diagrams', async 
   expect(svgDownload.suggestedFilename()).toBe('diagram-2.svg');
   expect((await downloadBytes(svgDownload)).toString()).toContain('Browser');
 
+  await expect(page.locator('.export-menu')).not.toHaveAttribute('open');
+  await page.getByText('导出', { exact: true }).click();
   const pngDownloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: '下载 PNG' }).click();
   const pngDownload = await pngDownloadPromise;

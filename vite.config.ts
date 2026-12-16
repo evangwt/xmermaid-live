@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { getSupportMatrix } from '@evangwt/xmermaid';
 import { defineConfig } from 'vitest/config';
 
 const xmermaidPackage = JSON.parse(
@@ -7,8 +9,19 @@ const xmermaidPackage = JSON.parse(
 
 export const xmermaidVersion = xmermaidPackage.version;
 
-export function replaceProductIdentityTokens(html: string): string {
-  return html.replaceAll('__XMERMAID_VERSION__', xmermaidVersion);
+const partialRenderers = getSupportMatrix().entries
+  .filter(entry => entry.status === 'partial')
+  .map(entry => entry.diagramType);
+
+export function replaceProductIdentityTokens(content: string): string {
+  return content
+    .replaceAll('__XMERMAID_VERSION__', xmermaidVersion)
+    .replaceAll('__XMERMAID_PARTIAL_RENDERERS_EN__', partialRenderers.join(', '))
+    .replaceAll('__XMERMAID_PARTIAL_RENDERERS_ZH__', partialRenderers.join('、'));
+}
+
+function renderDiscoveryText(): string {
+  return replaceProductIdentityTokens(readFileSync(new URL('./public/llms.txt', import.meta.url), 'utf8'));
 }
 
 function isSdkWasm(fileName: string): boolean {
@@ -25,6 +38,17 @@ export default defineConfig({
       name: 'xmermaid-live-product-identity',
       transformIndexHtml(html) {
         return replaceProductIdentityTokens(html);
+      },
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const method = request.method;
+          if (request.url?.split('?')[0] !== '/llms.txt' || (method !== 'GET' && method !== 'HEAD')) return next();
+          response.setHeader('content-type', 'text/plain; charset=utf-8');
+          response.end(method === 'HEAD' ? undefined : renderDiscoveryText());
+        });
+      },
+      writeBundle({ dir }) {
+        if (dir) writeFileSync(resolve(dir, 'llms.txt'), renderDiscoveryText());
       },
     },
     {

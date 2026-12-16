@@ -3,7 +3,7 @@ import { analyzeSupport, getSupportMatrix, type DiagramType } from '@evangwt/xme
 import { extractDiagrams } from '../src/diagram-extract';
 import { SAMPLE_DOCUMENT } from '../src/sample';
 
-const CAPABILITY_MARKERS: Record<DiagramType, readonly RegExp[]> = {
+const CAPABILITY_MARKERS = {
   flowchart: [/Found\{How many diagrams\?\}/, /Preview\["Live SVG preview"\]/],
   sequence: [/autonumber/, /Click Share/, /Note right of Hash/],
   class: [/class Workspace/, /Workspace o-- Document/, /Diagram --> Preview/],
@@ -33,8 +33,10 @@ const CAPABILITY_MARKERS: Record<DiagramType, readonly RegExp[]> = {
   wardley: [/component Editor/, /component Renderer/, /Extractor -> Renderer/],
   cynefin: [/"Fix the quoted label"/, /"Redraw by hand right now"/, /"Unknown family entirely"/],
   treeview: [/Paste or type/, /Support matrix/, /Security policy/],
+  usecase: [/actor Member/, /systemBoundary Circulation/, /Loan \.\.> : include Confirm/],
   swimlanes: [/subgraph You/, /subgraph Maintainers/, /fix --> verify/],
-};
+  railroad: [/^railroad-ebnf-beta/, /format = "Mermaid" \| "Markdown"/, /source = format , ":" , "content"/],
+} satisfies Record<DiagramType | 'usecase' | 'railroad', readonly RegExp[]>;
 
 describe('SAMPLE_DOCUMENT', () => {
   it('covers every currently renderable diagram type with valid source', () => {
@@ -91,7 +93,9 @@ describe('SAMPLE_DOCUMENT', () => {
   it('uses each diagram type to demonstrate its supported scene structure', () => {
     const diagrams = extractDiagrams(SAMPLE_DOCUMENT).diagrams;
 
-    for (const [diagramType, markers] of Object.entries(CAPABILITY_MARKERS) as [DiagramType, readonly RegExp[]][]) {
+    const available = getSupportMatrix().entries.filter(entry => entry.status !== 'planned');
+    for (const { diagramType } of available) {
+      const markers = CAPABILITY_MARKERS[diagramType];
       const source = diagrams.find(diagram => diagram.diagramType === diagramType)?.source ?? '';
       expect(source, `missing ${diagramType} sample`).not.toBe('');
       for (const marker of markers) expect(source).toMatch(marker);

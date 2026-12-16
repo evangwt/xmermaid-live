@@ -12,7 +12,7 @@ xmermaid live 是浏览器内 Mermaid 图表工作台：它从 Markdown 或纯�
 xmermaid 版本：1.0.0
 渲染器源码：https://github.com/evangwt/xmermaid
 在线编辑器源码：https://github.com/evangwt/xmermaid-live
-当前部分原生渲染图表：flowchart、swimlanes、sequence、class、state、er、user-journey、gantt、pie、quadrant、requirement、gitgraph、c4、mindmap、timeline、zenuml、sankey、xychart、block、packet、kanban、architecture、radar、event-modeling、treemap、venn、ishikawa、wardley、cynefin、treeview。
+当前部分原生渲染图表：__XMERMAID_PARTIAL_RENDERERS_ZH__。
 
 ## English
 
@@ -23,7 +23,7 @@ xmermaid version: 1.0.0
 Renderer source: https://github.com/evangwt/xmermaid
 Live source: https://github.com/evangwt/xmermaid-live
 User Journey, Gantt, and Pie are fully supported today.
-Current partial native renderers: flowchart, swimlanes, sequence, class, state, er, quadrant, requirement, gitgraph, c4, mindmap, timeline, zenuml, sankey, xychart, block, packet, kanban, architecture, radar, event-modeling, treemap, venn, ishikawa, wardley, cynefin, treeview.
+Current partial native renderers: __XMERMAID_PARTIAL_RENDERERS_EN__.
 
 ## Verification
 

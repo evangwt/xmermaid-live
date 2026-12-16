@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { normalizePreviewSvg } from '../src/preview-svg';
 
 describe('normalizePreviewSvg', () => {
+  it('does not overwrite an accessible name explicitly provided by the renderer', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-label', '运单语法');
+    normalizePreviewSvg(svg, { label: 'Diagram 1: Railroad' });
+    normalizePreviewSvg(svg, { label: '图表 1：铁路图' });
+    expect(svg.getAttribute('aria-label')).toBe('运单语法');
+  });
+
+  it('updates the localized fallback when the renderer supplies no accessible name', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    normalizePreviewSvg(svg, { label: 'Diagram 1: Railroad' });
+    normalizePreviewSvg(svg, { label: '图表 1：铁路图' });
+    expect(svg.getAttribute('aria-label')).toBe('图表 1：铁路图');
+  });
+
   it('expands the viewBox to include renderer content outside its declared bounds', () => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 920 560');

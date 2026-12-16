@@ -1,8 +1,10 @@
+// @vitest-environment node
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getSupportMatrix } from '@evangwt/xmermaid';
 import { describe, expect, it } from 'vitest';
+import { replaceProductIdentityTokens } from '../vite.config';
 
 const canonicalUrl = 'https://evangwt.github.io/xmermaid-live/';
 const indexPath = resolve(process.cwd(), 'index.html');
@@ -146,10 +148,16 @@ describe('GitHub Pages discovery resources', () => {
       .filter(entry => entry.status === 'supported')
       .map(entry => entry.diagramType);
 
-    // The site pages enumerate every partial family verbatim.
+    // Generate the claims from the package actually loaded in this build,
+    // rather than publishing local-only support from a pinned registry build.
+    const list = partialDiagrams.join(', ');
+    expect(replaceProductIdentityTokens('__XMERMAID_PARTIAL_RENDERERS_EN__')).toBe(list);
+    expect(replaceProductIdentityTokens('__XMERMAID_PARTIAL_RENDERERS_ZH__')).toBe(partialDiagrams.join('、'));
+    expect(html).toContain('__XMERMAID_PARTIAL_RENDERERS_EN__');
+    expect(llms).toContain('__XMERMAID_PARTIAL_RENDERERS_EN__');
     const enumerations = [
-      html.match(/Current partial native renderers:[^<]+/)?.[0] ?? '',
-      llms.match(/^Current partial native renderers:.+$/m)?.[0] ?? '',
+      replaceProductIdentityTokens(html).match(/Current partial native renderers:[^<]+/)?.[0] ?? '',
+      replaceProductIdentityTokens(llms).match(/^Current partial native renderers:.+$/m)?.[0] ?? '',
     ].map(claim => claim.toLowerCase());
 
     for (const claim of enumerations) {

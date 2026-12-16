@@ -38,6 +38,25 @@ describe('extractDiagrams', () => {
     expect(sliceSource(text, document.diagrams[0]!)).toBe('flowchart TD\n  A --> B');
   });
 
+  it('keeps unindented named Block composites together and finds the next real diagram', () => {
+    const block = [
+      'block-beta', 'columns 2', 'block:Outer["Order panel"]:2',
+      'columns 2', 'block:Inner', 'A["One"]', 'end', 'B["Two"]',
+      'end', 'A --> B',
+    ].join('\n');
+    const other = 'flowchart LR\n  C --> D';
+    for (const [language, body, expected] of [
+      ['mermaid', block, [block]],
+      ['text', block, [block]],
+      ['mermaid', block + '\n' + other, [block, other]],
+    ] as const) {
+      const text = '# Check\n\n' + '```' + language + '\n' + body + '\n' + '```' + '\n';
+      const scanned = extractDiagrams(text);
+      expect(scanned.diagrams.map(chart => chart.source)).toEqual(expected);
+      for (const chart of scanned.diagrams) expect(sliceSource(text, chart)).toBe(chart.source);
+    }
+  });
+
   it('extracts an unfenced diagram embedded in prose', () => {
     const text = 'Here is the diagram:\nflowchart TD\n  A --> B\nHope it helps.';
     const document = extractDiagrams(text);

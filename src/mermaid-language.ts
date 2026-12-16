@@ -8,17 +8,17 @@ const DECLARATIONS = new Set([
   'cynefin-beta', 'erdiagram', 'eventmodeling', 'flowchart', 'gantt', 'gitgraph', 'graph', 'ishikawa', 'journey',
   'kanban', 'mindmap', 'packet', 'pie', 'quadrantchart', 'radar-beta', 'requirementdiagram', 'sankey', 'sequencediagram',
   'statediagram', 'stateDiagram-v2'.toLowerCase(), 'swimlane-beta', 'timeline', 'tree', 'treemap-beta', 'venn-beta', 'wardley-beta',
-  'xychart-beta', 'zenuml',
+  'usecase-beta', 'usecase', 'xychart-beta', 'zenuml', 'railroad-ebnf-beta', 'railroad-abnf-beta', 'railroad-peg-beta', 'railroad-beta',
 ]);
 
 const KEYWORDS = new Set([
   'accdescription', 'accicon', 'actor', 'alt', 'anchor', 'and', 'as', 'autonumber', 'branch', 'class', 'click', 'columns',
   'component', 'container', 'critical', 'deactivate', 'else', 'end', 'endwhile', 'entity', 'external_system', 'for', 'group',
   'height', 'include', 'loop', 'namespace', 'note', 'opt', 'option', 'par', 'participant', 'person', 'rect', 'relationship',
-  'requirement', 'section', 'service', 'subgraph', 'system', 'title', 'try', 'union', 'width', 'while',
+  'requirement', 'section', 'service', 'subgraph', 'system', 'systemboundary', 'extend', 'title', 'try', 'union', 'width', 'while',
 ]);
 
-const OPERATOR = /^(?:<\|--|--\|>|<-->|-->>|-->|==>|-.->|---|--|->>|->|=>|\|\|--o\{|\|\|--\|\{|\}\|--\|\{|\}\|--o\{|-\s+(?:satisfies|verifies)\s+->)/;
+const OPERATOR = /^(?:\.\.>|<\|--|--\|>|<-->|-->>|-->|==>|-.->|---|--|->>|->|=>|\|\|--o\{|\|\|--\|\{|\}\|--\|\{|\}\|--o\{|-\s+(?:satisfies|verifies)\s+->)/;
 const STRING = /^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/;
 const NUMBER = /^\d+(?:\.\d+)?/;
 const WORD = /^[A-Za-z_][\w-]*/;

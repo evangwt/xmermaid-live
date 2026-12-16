@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "copy:wasm": "node scripts/copy-xmermaid-wasm.mjs",
+    "sdk:local": "node scripts/use-local-sdk.mjs",
+    "dev:local": "npm run sdk:local && npm run dev",
+    "build:local": "npm run sdk:local && npm run build",
     "dev": "npm run copy:wasm && vite",
     "build": "npm run copy:wasm && tsc --noEmit && vite build",
     "preview": "vite preview",

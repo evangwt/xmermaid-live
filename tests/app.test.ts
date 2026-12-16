@@ -362,12 +362,64 @@ describe('mountApp', () => {
     mounted = mountApp(root(), { initialText: DOCUMENT, renderer: stagedRenderer, renderDelayMs: 0 });
     await vi.runAllTimersAsync();
     const firstSvg = document.querySelector<SVGSVGElement>('[data-preview] svg')!;
+    document.querySelector<HTMLTextAreaElement>('[data-diagram-input]')!.value = 'sequenceDiagram\n  A->>B: Hello';
+    document.querySelector<HTMLTextAreaElement>('[data-diagram-input]')!.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.runAllTimersAsync();
+
+    expect(firstSvg).not.toBeNull();
+    expect(document.querySelector('[data-preview] svg')).toBe(firstSvg);
+    expect(document.querySelector<HTMLButtonElement>('[data-export-svg]')?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('[data-export-png]')?.disabled).toBe(true);
+    expect(document.querySelector('[data-capability-recovery]')?.textContent).toContain('Partially supported');
+  });
+
+  it('never reuses a preview across document replacement on failure', async () => {
+    vi.useFakeTimers();
+    const stagedRenderer: PreviewRenderer = async source => {
+      if (source.startsWith('sequenceDiagram')) throw new Error('Unsupported diagram type: sequence');
+      return previewResult(source);
+    };
+    mounted = mountApp(root(), { initialText: DOCUMENT, renderer: stagedRenderer, renderDelayMs: 0 });
+    await vi.runAllTimersAsync();
+    const firstSvg = document.querySelector<SVGSVGElement>('[data-preview] svg')!;
     document.querySelector<HTMLTextAreaElement>('[data-document-input]')!.value = '```mermaid\nsequenceDiagram\n  A->>B: Hello\n```';
     document.querySelector<HTMLTextAreaElement>('[data-document-input]')!.dispatchEvent(new Event('input', { bubbles: true }));
     await vi.runAllTimersAsync();
 
-    expect(document.querySelector('[data-preview] svg')).toBe(firstSvg);
+    expect(firstSvg).not.toBeNull();
+    expect(document.querySelector('[data-preview] svg')).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>('[data-export-svg]')?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('[data-export-png]')?.disabled).toBe(true);
     expect(document.querySelector('[data-capability-recovery]')?.textContent).toContain('Partially supported');
+  });
+
+  it('keeps a broken focused fence editable and never exports its stale frame', async () => {
+    vi.useFakeTimers();
+    const staged: PreviewRenderer = async source => {
+      if (source === 'not a diagram') throw new Error('Unsupported diagram');
+      return previewResult(source);
+    };
+    mounted = mountApp(root(), { initialText: DOCUMENT, renderer: staged, renderDelayMs: 0 });
+    await vi.runAllTimersAsync();
+    const first = document.querySelector('[data-preview] svg');
+    expect(first).not.toBeNull();
+    const input = document.querySelector<HTMLTextAreaElement>('[data-diagram-input]')!;
+    input.value = 'not a diagram';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.runAllTimersAsync();
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('not a diagram');
+    expect(document.querySelector('[data-preview] svg')).toBe(first);
+    expect(document.querySelector<HTMLButtonElement>('[data-export-svg]')?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('[data-export-png]')?.disabled).toBe(true);
+    const raw = document.querySelector<HTMLTextAreaElement>('[data-document-input]')!;
+    expect(raw.value).toBe(DOCUMENT.replace('flowchart TD\n  A --> B', input.value));
+    input.value = 'flowchart LR\n  B --> E';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.runAllTimersAsync();
+    expect(document.querySelector('[data-preview] svg')).not.toBe(first);
+    expect(document.querySelector<HTMLButtonElement>('[data-export-svg]')?.disabled).toBe(false);
+    expect(raw.value).toBe(DOCUMENT.replace('flowchart TD\n  A --> B', input.value));
   });
 
   it('writes focused source edits back into the complete document', () => {
@@ -395,10 +447,26 @@ describe('mountApp', () => {
     const twoDiagrams = '```mermaid\nfoo\n```\n\n```mermaid\nbar\n```';
     const oneDiagram = 'one\ntwo\nthree\nfour\n```mermaid\nfoo:2|bar\n```';
     mounted = mountApp(root(), { initialText: twoDiagrams, renderer });
+    const review = document.querySelector<HTMLButtonElement>('[data-import-review]')!;
+    const accept = document.querySelector<HTMLButtonElement>('[data-import-accept]')!;
+    const confirmUnknown = () => {
+      expect(review.dataset.reason).toBe('review');
+      review.click();
+      expect(accept.disabled).toBe(false);
+      accept.click();
+    };
+    expect(document.querySelectorAll('[data-diagram-item]')).toHaveLength(0);
+    confirmUnknown();
+    confirmUnknown();
+    expect(document.querySelectorAll('[data-diagram-item]')).toHaveLength(2);
+    const prior = document.querySelector('[data-diagram-item]');
     const input = document.querySelector<HTMLTextAreaElement>('[data-document-input]')!;
     input.value = oneDiagram;
     input.dispatchEvent(new Event('input', { bubbles: true }));
 
+    expect(document.querySelectorAll('[data-diagram-item]')).toHaveLength(0);
+    confirmUnknown();
+    expect(document.querySelector('[data-diagram-item]')).not.toBe(prior);
     expect(document.querySelector('[data-diagram-count]')?.textContent).toBe('1');
     expect(document.querySelectorAll('[data-diagram-item]')).toHaveLength(1);
     expect(document.querySelector('[data-diagram-item]')?.textContent).toContain('foo:2|bar');

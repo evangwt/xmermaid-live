@@ -49,6 +49,7 @@ document.querySelector('meta[name="theme-color"]')
 mountApp(root, {
   initialText,
   initialSelectedIndex: initialState.selectedIndex ?? 0,
+  initialDiagramId: restored?.selectedDiagramId ?? cachedWorkspace?.selectedDiagramId ?? null,
   initialViewports: cachedWorkspace?.viewports,
   initialLayoutPreferences,
   persistLayoutPreferences: preferences => {

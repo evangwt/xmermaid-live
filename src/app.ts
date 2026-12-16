@@ -1,3 +1,7 @@
+import { markdown } from '@codemirror/lang-markdown';
+import { detectDiagramType } from '@evangwt/xmermaid';
+import { createImportHost, retainEndings, localOnly } from './import-gate.mjs';
+import { adoptEditedSurface, ownedFrame, traceDiagnostics } from './chart-trace.mjs';
 import { encodeShareState, exportDiagram, type ExportRequest } from '@evangwt/xmermaid/editor';
 import { type ArrowStyle, type CurveStyle, type SourceRange, type ThemeColors } from '@evangwt/xmermaid';
 import { SupportAnalyzer, type SupportCapability } from './support-cache';
@@ -59,6 +63,7 @@ import {
 export interface AppOptions {
   initialText: string;
   initialSelectedIndex?: number;
+  initialDiagramId?: string | null;
   renderer?: PreviewRenderer;
   renderDelayMs?: number;
   exporter?: (request: ExportRequest) => Promise<Blob>;
@@ -260,11 +265,20 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
 
   // Status text doubles as a transient toast on compact layouts, so stale
   // messages must not linger over the workspace indefinitely.
-  const notifyStatus = (message: string): void => {
+  // A completed export belongs to the preview that produced it. Keep
+  // unrelated notices (for example fullscreen fallback) on navigation.
+  let exportNotice = false;
+  const notifyStatus = (message: string, forExport = false): void => {
+    exportNotice = forExport;
     actionStatus.textContent = message;
     if (statusClearTimer !== null) window.clearTimeout(statusClearTimer);
+    if (!message) {
+      statusClearTimer = null;
+      return;
+    }
     statusClearTimer = window.setTimeout(() => {
       statusClearTimer = null;
+      exportNotice = false;
       if (actionStatus.textContent === message) actionStatus.textContent = '';
     }, 3600);
   };
@@ -274,11 +288,13 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
   // times per keystroke.
   const support = new SupportAnalyzer();
 
-  const renderer = options.renderer ?? createRenderSource();
+  const imports = createImportHost(root, markdown, detectDiagramType);
+  const renderer = localOnly(options.renderer ?? createRenderSource());
   const runtime = new PreviewRuntime(
     renderer,
     next => {
-      snapshot = next;
+      if (exportNotice) notifyStatus('');
+      snapshot = ownedFrame(next, state);
       renderPreview();
     },
     options.renderDelayMs,
@@ -287,8 +303,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     required<HTMLElement>(root, '[data-document-preview]'),
     { render: renderer, translate: t },
   );
-  const documentEditor = createSourceEditor(documentEditorHost, state.text, 'markdown', 'editor.document', updateDocumentText);
-  const diagramEditor = createSourceEditor(diagramEditorHost, selectedDiagram(state)?.source ?? '', 'mermaid', 'editor.diagram', updateDiagramSource);
+  const documentEditor = createSourceEditor(documentEditorHost, state.text, 'markdown', 'editor.document', value => updateDocumentText(retainEndings(state.text, value), true));
+  const diagramEditor = createSourceEditor(diagramEditorHost, selectedDiagram(state)?.source ?? '', 'mermaid', 'editor.diagram', value => updateDiagramSource(retainEndings(selectedDiagram(state)?.source ?? '', value)));
 
   const shareCurrent = () => {
     if (state.text.length > MAX_SHARE_HASH_LENGTH) {
@@ -479,7 +495,11 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     });
   }
 
-  documentInput.addEventListener('input', () => updateDocumentText(documentInput.value));
+  documentInput.addEventListener('input', event => {
+    // A textarea normalizes CRLF. File-open passes the decoded text intact.
+    const value = event instanceof CustomEvent ? event.detail?.workspaceText : undefined;
+    updateDocumentText(typeof value === 'string' ? value : documentInput.value);
+  });
   diagramInput.addEventListener('input', () => updateDiagramSource(diagramInput.value));
   list.addEventListener('click', event => {
     const target = event.target instanceof Element ? event.target : null;
@@ -550,10 +570,23 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     }
   });
 
-  function renderDocument(): void {
+  type FenceEdit = { start: number; end: number; value: string; before: typeof state };
+  function renderDocument(prior: typeof state | null = null, edit?: FenceEdit): void {
+    if (extractionTimer !== null) return;
+    state = imports.accept(state, options.initialDiagramId, () => state, value => {
+      state = value;
+      renderedListSignature = null;
+      documentPreview.invalidate();
+      renderDocument();
+    }, documentEditor.view, edit);
     syncValue(documentInput, state.text);
     documentEditor.setValue(state.text);
     const current = selectedDiagram(state);
+    if (edit && current?.origin === 'markdown-fence' && current.source === edit.value
+      && current.range.startOffset === edit.start && current.range.endOffset === edit.end
+      && edit.before.selectedIndex === state.selectedIndex) {
+      adoptEditedSurface(snapshot?.svg ?? null, edit.before, state);
+    }
     syncValue(diagramInput, current?.source ?? '');
     diagramEditor.setValue(current?.source ?? '');
     diagramInput.disabled = !current;
@@ -563,7 +596,20 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     renderEditors();
     renderPreviewNavigation();
     if (activeEditor === 'preview') renderDocumentPreview();
-    runtime.request(current?.source ?? null, effectiveTheme);
+    // Only keep the mounted, successful surface while its exact DSL and
+    // effective theme are unchanged. Rebind diagnostics to this revision.
+    const previous = prior && selectedDiagram(prior);
+    if (prior && previous && current && !options.renderer && activeEditor === 'document'
+      && prior.selectedIndex === state.selectedIndex && previous.id === current.id
+      && previous.diagramType === current.diagramType && previous.source === current.source
+      && snapshot?.status === 'ready' && snapshot.exportable && snapshot.diagnostics.length === 0
+      && snapshot.svg && preview.firstElementChild === snapshot.svg && snapshot.source === current.source
+      && snapshot.themeSignature === themeSignature(effectiveTheme)) {
+      snapshot = ownedFrame({ ...snapshot }, state);
+      renderPreview(true);
+    } else {
+      runtime.request(current?.source ?? null, effectiveTheme);
+    }
     persistWorkspace();
   }
 
@@ -651,23 +697,28 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
   // The mixed reading view only builds while it is the active tab, so a hidden
   // surface never pays for rendering a long document's diagrams.
   function renderDocumentPreview(): void {
+    if (extractionTimer !== null) return;
     documentPreview.update(state.text, state.document.diagrams, effectiveTheme);
   }
 
-  function updateDocumentText(value: string): void {
+  function updateDocumentText(value: string, inEditor = false): void {
     if (value.length >= DEFERRED_EXTRACTION_THRESHOLD) {
       state = { ...state, text: value };
+      // Retire old diagnostics at the keystroke, not after the deferred scan.
+      runtime.request(null, effectiveTheme);
       options.persistDocumentText?.(state.text);
       scheduleDeferredExtraction();
       return;
     }
     cancelDeferredExtraction();
+    const prior = inEditor ? state : null;
     state = setWorkspaceText(state, value);
     options.persistDocumentText?.(state.text);
-    renderDocument();
+    renderDocument(prior);
   }
 
   function scheduleDeferredExtraction(): void {
+    imports.suspend();
     if (extractionTimer !== null) window.clearTimeout(extractionTimer);
     extractionTimer = window.setTimeout(() => {
       extractionTimer = null;
@@ -691,17 +742,27 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     if (selected && state.text.length >= DEFERRED_EXTRACTION_THRESHOLD) {
       state = spliceSelectedDiagramSource(state, value);
       options.persistDocumentText?.(state.text);
-      runtime.request(value, effectiveTheme);
+      runtime.request(null, effectiveTheme);
       scheduleDeferredExtraction();
       return;
     }
-    state = replaceSelectedDiagramSource(state, value);
+    const before = state;
+    state = replaceSelectedDiagramSource(before, value);
     options.persistDocumentText?.(state.text);
-    renderDocument();
+    let edit: FenceEdit | undefined;
+    if (selected?.origin === 'markdown-fence') {
+      const { startOffset: start, endOffset: end } = selected.range;
+      // A document replacement, changed fence or selection switch is not an edit.
+      if (before.text.slice(start, end) === selected.source &&
+          before.text.slice(0, start) + value + before.text.slice(end) === state.text) {
+        edit = { before, start, end: start + value.length, value };
+      }
+    }
+    renderDocument(null, edit);
   }
 
   function selectDiagram(index: number, options: { revealEditor?: boolean } = {}): void {
-    if (index < 0 || index >= state.document.diagrams.length) return;
+    if (extractionTimer !== null || index < 0 || index >= state.document.diagrams.length) return;
     const changed = index !== state.selectedIndex;
     if (changed) state = selectWorkspaceDiagram(state, index);
     if (options.revealEditor) {
@@ -730,7 +791,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     }
   }
 
-  function renderPreview(): void {
+  function renderPreview(keepSurface = false): void {
     if (!snapshot) return;
     previewStatus.textContent = snapshot.status === 'ready'
       ? t('preview.ready')
@@ -739,7 +800,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
         : snapshot.status === 'error'
           ? t('preview.stale')
           : t('preview.waiting');
-    if (snapshot.svg) {
+    if (snapshot.svg && !keepSurface) {
       preview.replaceChildren(snapshot.svg);
       const current = selectedDiagram(state);
       if (snapshot.status === 'ready' && snapshot.source === current?.source) {
@@ -751,7 +812,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
         });
       }
       renderMinimap(snapshot.svg);
-    } else {
+    } else if (!snapshot.svg) {
       preview.replaceChildren(emptyPreview(snapshot.status === 'idle', t));
       previewMinimap.replaceChildren();
     }
@@ -789,9 +850,13 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     exportPngButton.disabled = !canExport;
     mobileExportSvgButton.disabled = !canExport;
     mobileExportPngButton.disabled = !canExport;
+    const revision = state;
+    const frame = snapshot;
+    traceDiagnostics(root, diagnostics, revision, frame, documentEditor.view, t,
+      () => revision === state && frame === snapshot);
     const previewButton = root.querySelector<HTMLButtonElement>('[data-mobile-target="preview"]');
     if (previewButton) previewButton.dataset.hasDiagnostics = String(snapshot.diagnostics.length > 0);
-    if (snapshot.svg) {
+    if (snapshot.svg && !keepSurface) {
       const current = selectedDiagram(state);
       if (snapshot.status === 'ready' && snapshot.source === current?.source) {
         activeViewport = viewportForDiagram(viewportCache, current.id, previewContentSize(), previewContainerSize());
@@ -813,6 +878,21 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     const exportSource = current.source;
     const exportDiagramId = current.id;
     const exportSvg = snapshot.svg;
+    // Capture the render, not just an index, text or possibly cached SVG.
+    // A prose-only surface reuse does not request a new runtime snapshot.
+    const exportRender = runtime.snapshot;
+    const ownsExport = (): boolean => {
+      const latest = selectedDiagram(state);
+      if (!latest || !snapshot) return false;
+      return runtime.snapshot === exportRender
+        && latest.id === exportDiagramId
+        && latest.source === exportSource
+        && snapshot.svg === exportSvg
+        && snapshot.source === exportSource
+        && snapshot.exportable
+        && snapshot.themeSignature === exportThemeSignature
+        && themeSignature(effectiveTheme) === exportThemeSignature;
+    };
 
     try {
       const fileName = `${current.id}.${format}`;
@@ -823,20 +903,12 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
         format,
         fileName,
       });
-      const latest = selectedDiagram(state);
-      if (
-        latest?.id !== exportDiagramId
-        || latest.source !== exportSource
-        || snapshot?.svg !== exportSvg
-        || snapshot.source !== exportSource
-        || !snapshot.exportable
-        || snapshot.themeSignature !== exportThemeSignature
-        || themeSignature(effectiveTheme) !== exportThemeSignature
-      ) return;
+      if (!ownsExport()) return;
       saveBlob(blob, fileName);
-      notifyStatus(t('status.exported', { format: format.toUpperCase() }));
+      notifyStatus(t('status.exported', { format: format.toUpperCase() }), true);
     } catch (error) {
-      notifyStatus(t('status.exportFailed', { message: error instanceof Error ? error.message : String(error) }));
+      if (!ownsExport()) return;
+      notifyStatus(t('status.exportFailed', { message: error instanceof Error ? error.message : String(error) }), true);
     }
   }
 
@@ -1032,7 +1104,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     syncBrowserChromeTheme();
     renderThemeControls();
     options.persistThemePreferences?.(cloneThemePreferences(preferences));
-    runtime.request(selectedDiagram(state)?.source ?? null, effectiveTheme);
+    runtime.request(extractionTimer === null ? selectedDiagram(state)?.source ?? null : null, effectiveTheme);
     if (activeEditor === 'preview') renderDocumentPreview();
     persistWorkspace();
   }

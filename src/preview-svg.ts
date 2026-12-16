@@ -11,6 +11,7 @@ export interface NormalizePreviewSvgOptions {
 }
 
 const VIEWBOX_PADDING = 4;
+const rendererNames = new WeakMap<SVGSVGElement, string | null>();
 // Renderers can emit runaway layout bounds (observed: a C4 label positioned at
 // Number.MAX_VALUE, producing a 33-megapixel canvas). Past this limit a viewBox
 // is treated as degenerate and rebuilt from measured content, and individual
@@ -22,7 +23,10 @@ const PLAUSIBLE_COORDINATE_LIMIT = 1_000_000;
 
 export function normalizePreviewSvg(svg: SVGSVGElement, options: NormalizePreviewSvgOptions): void {
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', options.label);
+  if (!rendererNames.has(svg)) {
+    rendererNames.set(svg, svg.getAttribute('aria-label')?.trim() || null);
+  }
+  svg.setAttribute('aria-label', rendererNames.get(svg) ?? options.label);
   sanitizeImplausibleText(svg);
 
   const viewBox = readViewBox(svg);

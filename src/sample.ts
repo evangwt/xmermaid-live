@@ -1,3 +1,36 @@
+import { getSupportMatrix } from '@evangwt/xmermaid';
+
+const hasUsecase = getSupportMatrix().entries.some(entry =>
+  String(entry.diagramType) === 'usecase' && entry.status !== 'planned');
+const usecaseShowcase = `## 33 · Library use cases
+
+~~~mermaid
+usecase-beta
+direction LR
+actor Member("Library member")
+systemBoundary Circulation
+  Loan("Borrow a book")
+  Confirm("Confirm availability")
+end
+Member --> Loan
+Loan ..> : include Confirm
+~~~
+
+`;
+
+const hasRailroad = getSupportMatrix().entries.some(entry =>
+  String(entry.diagramType) === 'railroad' && entry.status !== 'planned');
+const railroadShowcase = `## ${hasUsecase ? 34 : 33} · Grammar tracks
+
+~~~mermaid
+railroad-ebnf-beta
+title "Document input grammar"
+format = "Mermaid" | "Markdown" ;
+source = format , ":" , "content" | "clipboard" ;
+~~~
+
+`;
+
 export const SAMPLE_DOCUMENT = `# xmermaid live, drawn by its own renderer
 
 Every diagram below is the tour: one product, thirty-odd views, all drawn by the renderer you are about to use.
@@ -503,7 +536,7 @@ swimlane-beta LR
   fix --> verify
 ~~~
 
-## 33 · Without fences
+${hasUsecase ? usecaseShowcase : ''}${hasRailroad ? railroadShowcase : ''}## ${33 + Number(hasUsecase) + Number(hasRailroad)} · Without fences
 
 Bare diagram statements in prose are recognized too - no fence required. This one is not inside a fence:
 
