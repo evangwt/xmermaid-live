@@ -111,6 +111,44 @@ function monitorPrivacy(page: Page): () => void {
   };
 }
 
+async function openMoreMenu(page: Page): Promise<Locator> {
+  const menu = page.locator('[data-mobile-more]');
+  if (!await menu.evaluate(element => (element as HTMLDetailsElement).open)) {
+    await page.locator('[data-mobile-more] > summary').click();
+  }
+  await expect(menu).toHaveAttribute('open', '');
+  return menu;
+}
+
+async function toggleWorkspaceTheme(page: Page): Promise<void> {
+  const menu = await openMoreMenu(page);
+  await menu.locator('[data-mobile-theme]').click();
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open', '');
+}
+
+async function openDiagramList(page: Page): Promise<void> {
+  const library = page.locator('[aria-controls="live-diagrams"]');
+  await expect(library).toBeVisible();
+  if (await library.getAttribute('aria-expanded') !== 'true') await library.click();
+  await expect(library).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-panel="list"]')).toBeVisible();
+}
+
+async function selectDiagram(page: Page, target: number | Locator): Promise<void> {
+  await openDiagramList(page);
+  const item = typeof target === 'number' ? page.locator('[data-diagram-item]').nth(target) : target;
+  await item.click();
+  await expect(page.locator('[aria-controls="live-diagrams"]')).toHaveAttribute('aria-expanded', 'false');
+}
+
+async function openSupportDetails(page: Page): Promise<void> {
+  const details = page.locator('[data-diagnostics] details.focus-support').first();
+  if (await details.count() && await details.getAttribute('open') === null) {
+    await details.locator('summary').click();
+  }
+}
+
 async function downloadBytes(download: Download): Promise<Buffer> {
   const stream = await download.createReadStream();
   if (!stream) throw new Error('Download did not provide a readable stream.');
@@ -423,6 +461,7 @@ test('selects, switches, and persists the interface locale without losing the do
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 
+  await openMoreMenu(page);
   await localeSelect.selectOption('ar');
   await expect(page.getByRole('textbox', { name: 'وثيقة كاملة' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
@@ -436,6 +475,7 @@ test('selects, switches, and persists the interface locale without losing the do
   await expect(page.getByRole('textbox', { name: 'وثيقة كاملة' })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await openMoreMenu(page);
   await expect(localeSelect).toBeVisible();
   expect((await localeSelect.boundingBox())?.width).toBeGreaterThanOrEqual(132);
 
@@ -483,7 +523,7 @@ test('renders every built-in default example from a clean workspace', async ({ p
 
   for (let index = 1; index <= DEFAULT_DIAGRAM_TYPES.length; index += 1) {
     const previousSvg = await preview.evaluate(svg => svg.outerHTML);
-    await items.nth(index).click();
+    await page.getByRole('button', { name: '下一张图表' }).click();
     await expect(items.nth(index)).toHaveAttribute('aria-current', 'true');
     await expect.poll(() => preview.evaluate(svg => svg.outerHTML)).not.toBe(previousSvg);
     await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
@@ -496,7 +536,7 @@ test('keeps the Ishikawa sample inside its SVG viewBox and gives every preview a
   await page.goto('./');
 
   const ishikawa = page.locator('[data-diagram-item][data-diagram-type="ishikawa"]');
-  await ishikawa.click();
+  await selectDiagram(page, ishikawa);
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
 
   const geometry = await page.locator('[data-preview] > svg.xmermaid-diagram').evaluate(svg => {
@@ -681,7 +721,7 @@ test('switches paired themes, preserves custom style, and restores it locally', 
   await page.getByRole('button', { name: '图表样式' }).click();
   await page.getByRole('slider', { name: '箭头大小' }).fill('18');
   await page.getByRole('button', { name: '关闭图表样式' }).click();
-  await page.getByRole('button', { name: '浅色' }).click();
+  await toggleWorkspaceTheme(page);
   await expect(shell).toHaveAttribute('data-workspace-theme', 'light');
   await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toHaveCSS('background-color', 'rgb(245, 246, 247)');
   await page.reload();
@@ -724,7 +764,7 @@ test('keeps filled arrows connected across themes and custom sizes', async ({ pa
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   await expectFilledArrowContinuity(page);
 
-  await page.getByRole('button', { name: '浅色' }).click();
+  await toggleWorkspaceTheme(page);
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   await expectFilledArrowContinuity(page);
 
@@ -876,7 +916,7 @@ test('@cross-browser routes the reported TD fan-out and preserves the following 
     }
   }
 
-  await page.locator('[data-diagram-item]').nth(1).click();
+  await selectDiagram(page, 1);
   await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('WASM');
   const lrPaths = await page.locator('[data-preview] > svg.xmermaid-diagram').evaluate(svg => Array.from(svg.querySelectorAll<SVGPathElement>('.edge path'))
     .map(path => path.getAttribute('d') ?? ''));
@@ -944,7 +984,7 @@ test('runs the core static editing workflow across browsers @cross-browser', asy
   await page.goto('./');
   await pasteDocument(page, PASTED_DOCUMENT);
   await expect(page.locator('[data-diagram-item]')).toHaveCount(2);
-  await page.locator('[data-diagram-item]').nth(1).click();
+  await selectDiagram(page, 1);
   await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('Second diagram');
   await page.getByRole('textbox', { name: '当前图表' }).fill(
     'flowchart LR\n  Browser[Browser] --> Core[Core workflow]',
@@ -961,7 +1001,7 @@ test('keeps labels, geometry, and scaling visible in real SVG output', async ({ 
   await page.goto('./');
 
   const previewSvg = page.locator('[data-preview] > svg.xmermaid-diagram');
-  await page.locator('[data-diagram-item]').nth(2).click();
+  await selectDiagram(page, 2);
   await expect(previewSvg).toBeVisible();
   await expect(previewSvg.locator('.node text')).toHaveCount(7);
   await expect(previewSvg.locator('.node text')).toHaveText([
@@ -1163,6 +1203,7 @@ test('@cross-browser renders declared Sequence participants and actors without a
   await expect(item).toHaveAttribute('data-diagram-type', 'sequence');
   await expect(item).toHaveAttribute('data-diagram-status', 'partial');
   await expect(page.locator('[data-capability-recovery]')).toContainText('部分支持');
+  await openSupportDetails(page);
   await expect(page.getByRole('button', { name: '复制复现源码' })).toBeVisible();
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('A');
@@ -1229,6 +1270,7 @@ test('@cross-browser fits native sequence participants and scoped control blocks
 
 test('styles the capability recovery copy control as a workspace action', async ({ page }) => {
   await page.goto('./');
+  await openSupportDetails(page);
   const button = page.getByRole('button', { name: '复制复现源码' });
   await expect(button).toBeVisible();
   await expect(button).toHaveCSS('border-radius', '8px');
@@ -1274,6 +1316,7 @@ test('keeps multi-diagram diagnostics visible and identifies their chart', async
   await page.setViewportSize({ width: 1280, height: 768 });
   await page.goto('./');
   await pasteDocument(page, '```mermaid\nsequenceDiagram\n  Alice->>Bob: Working\n```\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Broken\n```');
+  await openDiagramList(page);
   await page.getByRole('button', { name: /图表 2 sequence/ }).click();
   await page.getByRole('tab', { name: '当前图表' }).click();
   await page.getByRole('textbox', { name: '当前图表' }).fill('sequenceDiagram\n  Alice->>');
@@ -1297,6 +1340,7 @@ test('@cross-browser renders the partial Entity Relationship subset and keeps it
   await expect(item).toHaveAttribute('data-diagram-type', 'er');
   await expect(item).toHaveAttribute('data-diagram-status', 'partial');
   await expect(page.locator('[data-capability-recovery]')).toContainText('部分支持');
+  await openSupportDetails(page);
   await expect(page.getByRole('button', { name: '复制复现源码' })).toBeVisible();
   await expect(page.locator('[data-preview-status]')).toHaveText('已更新');
   const preview = page.locator('[data-preview] > svg.xmermaid-diagram');
@@ -1733,6 +1777,7 @@ test('keeps every diagram reachable in a long desktop list', async ({ page }) =>
 
   const panel = page.locator('[data-panel="list"]');
   await expect(page.locator('[data-diagram-item]')).toHaveCount(40);
+  await openDiagramList(page);
   expect(await panel.evaluate(element => ({
     overflowY: getComputedStyle(element).overflowY,
     overflows: element.scrollHeight > element.clientHeight,
@@ -1759,19 +1804,19 @@ test('persists desktop pane proportions without persisting the canvas viewport',
   await page.goto('./');
   await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toBeVisible();
   const workspace = page.locator('.workspace');
-  const divider = page.getByRole('separator', { name: '调整图表列表宽度' });
-  const before = await workspace.evaluate(element => getComputedStyle(element).getPropertyValue('--list-width'));
+  const divider = page.getByRole('separator', { name: '调整编辑器与预览宽度' });
+  const before = await workspace.evaluate(element => getComputedStyle(element).getPropertyValue('--editor-width'));
 
   await divider.focus();
   await page.keyboard.press('Shift+ArrowRight');
-  const after = await workspace.evaluate(element => getComputedStyle(element).getPropertyValue('--list-width'));
+  const after = await workspace.evaluate(element => getComputedStyle(element).getPropertyValue('--editor-width'));
   expect(after).not.toBe(before);
 
   await page.getByRole('button', { name: '放大预览' }).click();
   await expect(page.locator('[data-preview-stage]')).toHaveAttribute('data-viewport-mode', 'manual');
   await page.reload();
 
-  await expect(workspace).toHaveCSS('--list-width', after);
+  await expect(workspace).toHaveCSS('--editor-width', after);
   await expect(page.locator('[data-preview-stage]')).toHaveAttribute('data-viewport-mode', 'fit');
 });
 
@@ -1855,11 +1900,13 @@ test('restores local content and keeps canvas controls reachable', async ({ page
   await pasteDocument(page, documentText);
   await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('Local cache');
 
-  await page.getByRole('button', { name: '收起图表列表' }).click();
-  const restoreList = page.getByRole('button', { name: '展开图表列表' });
-  await expect(restoreList).toBeVisible();
-  await restoreList.click();
+  const drawer = page.locator('[aria-controls="live-diagrams"]');
+  await drawer.click();
+  await expect(drawer).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('[data-panel="list"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveAttribute('aria-expanded', 'false');
+  await expect(drawer).toBeFocused();
 
   await page.locator('[data-preview-canvas]').hover({ position: { x: 160, y: 120 } });
   await page.mouse.wheel(0, -120);

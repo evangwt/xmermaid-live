@@ -426,6 +426,16 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     applyLayoutPreferences(layoutPreferences);
     if (activeViewport.mode === 'fit') refitActiveViewport();
   };
+  let resizeFrame: number | null = null;
+  const scheduleObservedResize = () => {
+    if (resizeFrame !== null) return;
+    resizeFrame = window.requestAnimationFrame(() => {
+      if (resizeFrame !== null) animationFrames.delete(resizeFrame);
+      resizeFrame = null;
+      handleWindowResize();
+    });
+    animationFrames.add(resizeFrame);
+  };
   const handleFullscreenChange = () => {
     updatePreviewPresentationControl();
     schedulePresentationFit();
@@ -445,7 +455,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     refitActiveViewport();
   };
   if (typeof ResizeObserver === 'function') {
-    resizeObserver = new ResizeObserver(handleWindowResize);
+    resizeObserver = new ResizeObserver(scheduleObservedResize);
     resizeObserver.observe(previewCanvas);
   } else {
     window.addEventListener('resize', handleWindowResize);
