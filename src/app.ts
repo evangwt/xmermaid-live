@@ -251,6 +251,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
   let statusClearTimer: number | null = null;
   let extractionTimer: number | null = null;
   let activeViewport: CanvasViewport = { mode: 'fit', scale: 1, offsetX: 0, offsetY: 0 };
+  let activeViewportDiagramId: string | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let panningPointerId: number | null = null;
   let panningPosition: { x: number; y: number } | null = null;
@@ -373,7 +374,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
       ));
     });
   }
-  previewFitButton.addEventListener('click', refitActiveViewport);
+  previewFitButton.addEventListener('click', selectFitActiveViewport);
   previewFullscreenButton.addEventListener('click', () => void togglePreviewFullscreen());
   previewMaximizeButton.addEventListener('click', togglePreviewMaximize);
   previewPreviousButton.addEventListener('pointerdown', event => event.preventDefault());
@@ -424,7 +425,6 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
 
   const handleWindowResize = () => {
     applyLayoutPreferences(layoutPreferences);
-    if (activeViewport.mode === 'fit') refitActiveViewport();
   };
   let resizeFrame: number | null = null;
   const scheduleObservedResize = () => {
@@ -565,9 +565,9 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mobile-target]')) {
     button.addEventListener('click', () => {
       shell.dataset.mobilePanel = button.dataset.mobileTarget ?? 'edit';
-      // The preview panel measures 0x0 while hidden, so a fit computed in that
-      // state clamps to the minimum scale; refit once the panel is visible.
-      if (shell.dataset.mobilePanel === 'preview') schedulePresentationFit();
+      // The preview panel measures 0x0 while hidden. Settle its responsive
+      // viewport again once the panel is visible.
+      if (shell.dataset.mobilePanel === 'preview') schedulePresentationDefault();
       renderMobileNavigation();
     });
   }
@@ -869,7 +869,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     if (snapshot.svg && !keepSurface) {
       const current = selectedDiagram(state);
       if (snapshot.status === 'ready' && snapshot.source === current?.source) {
-        activeViewport = viewportForDiagram(viewportCache, current.id, previewContentSize(), previewContainerSize());
+        activeViewport = previewDefaultViewport(current.id);
+        activeViewportDiagramId = current.id;
         applyViewport();
       }
     }
@@ -1161,7 +1162,17 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     listCollapseButton.setAttribute('aria-label', t(next.listCollapsed ? 'action.expandList' : 'action.collapseList'));
     listCollapseButton.innerHTML = icon(next.listCollapsed ? 'chevron-right' : 'chevron-left');
     listRestoreButton.setAttribute('aria-expanded', String(!next.listCollapsed));
-    if (activeViewport.mode === 'fit') refitActiveViewport();
+    const current = selectedDiagram(state);
+    if (current && activeViewportDiagramId === current.id) {
+      const explicit = viewportCache.get(current.id);
+      if (explicit?.mode === 'fit') {
+        refitActiveViewport();
+      } else if (!explicit) {
+        activeViewport = previewDefaultViewport(current.id);
+        activeViewportDiagramId = current.id;
+        applyViewport();
+      }
+    }
     if (persist) options.persistLayoutPreferences?.(layoutPreferences);
     persistWorkspace();
   }
@@ -1242,20 +1253,77 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     return { width: bounds.width || 1, height: bounds.height || 1 };
   }
 
+  function previewMinimumFontSize(): number | null {
+    const svg = preview.querySelector<SVGSVGElement>('svg');
+    if (!svg) return null;
+    let minimum = Number.POSITIVE_INFINITY;
+    for (const text of svg.querySelectorAll<SVGTextElement>('text, tspan')) {
+      if (!text.textContent?.trim()) continue;
+      if (text.closest('defs, clipPath, mask, pattern, symbol')) continue;
+      const style = window.getComputedStyle(text);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity) === 0) {
+        continue;
+      }
+      const computed = Number.parseFloat(style.fontSize);
+      const attribute = Number.parseFloat(text.getAttribute('font-size') ?? '');
+      const size = Number.isFinite(computed) && computed > 0 ? computed : attribute;
+      if (Number.isFinite(size) && size > 0) minimum = Math.min(minimum, size);
+    }
+    return Number.isFinite(minimum) ? minimum : null;
+  }
+
+  function previewDefaultViewport(diagramId: string | null): CanvasViewport {
+    return viewportForDiagram(
+      viewportCache,
+      diagramId,
+      previewContentSize(),
+      previewContainerSize(),
+      {
+        enabled: isCompactLayout(),
+        minimumFontSize: previewMinimumFontSize(),
+      },
+    );
+  }
+
   function setActiveViewport(next: CanvasViewport): void {
     activeViewport = next;
     const current = selectedDiagram(state);
-    if (next.mode === 'manual' && current) viewportCache.set(current.id, next);
+    activeViewportDiagramId = current?.id ?? null;
+    if ((next.mode === 'manual' || next.mode === 'fit') && current) viewportCache.set(current.id, next);
     applyViewport();
     persistWorkspace();
   }
 
-  function refitActiveViewport(): void {
+  function refitActiveViewport(rememberFit?: boolean): void {
     const current = selectedDiagram(state);
-    if (current) viewportCache.delete(current.id);
-    activeViewport = fitCanvasViewport(previewContentSize(), previewContainerSize());
+    if (
+      rememberFit !== true
+      && current
+      && activeViewportDiagramId !== null
+      && activeViewportDiagramId !== current.id
+    ) return;
+    const next = fitCanvasViewport(previewContentSize(), previewContainerSize());
+    const keepFit = rememberFit ?? (current ? viewportCache.get(current.id)?.mode === 'fit' : false);
+    if (current) {
+      if (keepFit) viewportCache.set(current.id, next);
+      else viewportCache.delete(current.id);
+    }
+    activeViewport = next;
+    activeViewportDiagramId = current?.id ?? null;
     applyViewport();
     persistWorkspace();
+  }
+
+  function selectFitActiveViewport(): void {
+    refitActiveViewport(true);
+  }
+
+  function settleResponsiveViewport(): void {
+    const current = selectedDiagram(state);
+    if (!current) return;
+    activeViewport = previewDefaultViewport(current.id);
+    activeViewportDiagramId = current.id;
+    applyViewport();
   }
 
   function applyViewport(): void {
@@ -1269,12 +1337,22 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
   function persistWorkspace(): void {
     if (!options.persistWorkspaceState) return;
     const current = selectedDiagram(state);
+    const viewports: WorkspaceCacheState['viewports'] = {};
+    for (const [id, viewport] of viewportCache) {
+      if (viewport.mode !== 'manual') continue;
+      viewports[id] = {
+        mode: 'manual',
+        scale: viewport.scale,
+        offsetX: viewport.offsetX,
+        offsetY: viewport.offsetY,
+      };
+    }
     options.persistWorkspaceState({
       documentText: state.text,
       selectedDiagramId: current?.id ?? null,
       themePreferences: cloneThemePreferences(preferences),
       layoutPreferences: { ...layoutPreferences },
-      viewports: Object.fromEntries([...viewportCache].map(([id, viewport]) => [id, { ...viewport }])),
+      viewports,
     });
   }
 
@@ -1303,17 +1381,25 @@ export function mountApp(root: HTMLElement, options: AppOptions): MountedApp {
     schedulePresentationFit();
   }
 
-  function schedulePresentationFit(): void {
+  function schedulePresentationUpdate(update: () => void): void {
     let secondFrame: number | null = null;
     const firstFrame = window.requestAnimationFrame(() => {
       animationFrames.delete(firstFrame);
       secondFrame = window.requestAnimationFrame(() => {
         animationFrames.delete(secondFrame!);
-        refitActiveViewport();
+        update();
       });
       animationFrames.add(secondFrame);
     });
     animationFrames.add(firstFrame);
+  }
+
+  function schedulePresentationFit(): void {
+    schedulePresentationUpdate(() => refitActiveViewport());
+  }
+
+  function schedulePresentationDefault(): void {
+    schedulePresentationUpdate(settleResponsiveViewport);
   }
 
   function createSourceEditor(

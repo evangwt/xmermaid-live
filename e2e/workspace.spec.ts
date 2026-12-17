@@ -1863,6 +1863,116 @@ test('keeps the mobile preview canvas full width when diagnostics are visible', 
   expect(layout.navigation.width).toBe(390);
 });
 
+test('opens dense mobile diagrams at a readable scale while preserving a full-fit overview', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./');
+
+  const denseFlowchart = (prefix: string) => `flowchart LR
+${Array.from({ length: 14 }, (_, index) => {
+    const node = `${prefix}${index}`;
+    const label = `${prefix} stage ${index + 1}`;
+    return `  ${node}[${label}]${index === 13 ? '' : ` --> ${prefix}${index + 1}`}`;
+  }).join('\n')}`;
+  const denseDocument = `# Readable mobile diagrams
+
+\`\`\`mermaid
+${denseFlowchart('First')}
+\`\`\`
+
+\`\`\`mermaid
+${denseFlowchart('Second')}
+\`\`\`
+`;
+  await pasteDocument(page, denseDocument);
+  await page.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('First stage 1');
+
+  const stage = page.locator('[data-preview-stage]');
+  const canvas = page.locator('[data-preview-canvas]');
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'readable');
+  await expect(page.locator('[data-preview-minimap] svg')).toBeVisible();
+
+  const readable = await canvas.evaluate(element => {
+    const stageElement = element.querySelector<HTMLElement>('[data-preview-stage]')!;
+    const svg = stageElement.querySelector<SVGSVGElement>('svg')!;
+    const canvasBounds = element.getBoundingClientRect();
+    const svgBounds = svg.getBoundingClientRect();
+    const matrix = new DOMMatrix(getComputedStyle(stageElement).transform);
+    const scale = Math.hypot(matrix.a, matrix.b);
+    const fontSizes = [...svg.querySelectorAll('text')]
+      .filter(text => text.textContent?.trim() && !text.closest('defs, clipPath, mask, pattern, symbol'))
+      .map(text => Number.parseFloat(getComputedStyle(text).fontSize))
+      .filter(size => Number.isFinite(size) && size > 0);
+    return {
+      scale,
+      minimumFontPx: Math.min(...fontSizes) * scale,
+      overflowsHorizontally: svgBounds.width > canvasBounds.width,
+      intersectsCanvas: svgBounds.right > canvasBounds.left
+        && svgBounds.left < canvasBounds.right
+        && svgBounds.bottom > canvasBounds.top
+        && svgBounds.top < canvasBounds.bottom,
+      touchAction: getComputedStyle(element).touchAction,
+    };
+  });
+  expect(readable.minimumFontPx).toBeGreaterThanOrEqual(11.8);
+  expect(readable.overflowsHorizontally).toBe(true);
+  expect(readable.intersectsCanvas).toBe(true);
+  expect(readable.touchAction).toBe('none');
+
+  await page.getByRole('button', { name: '适配预览' }).click();
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'fit');
+  await expect(page.locator('[data-preview-minimap]')).toBeHidden();
+  const fitted = await canvas.evaluate(element => {
+    const canvasBounds = element.getBoundingClientRect();
+    const svgBounds = element.querySelector<SVGSVGElement>('svg')!.getBoundingClientRect();
+    return {
+      left: svgBounds.left - canvasBounds.left,
+      right: canvasBounds.right - svgBounds.right,
+      top: svgBounds.top - canvasBounds.top,
+      bottom: canvasBounds.bottom - svgBounds.bottom,
+    };
+  });
+  expect(Math.min(fitted.left, fitted.right, fitted.top, fitted.bottom)).toBeGreaterThanOrEqual(-2);
+
+  await page.getByRole('button', { name: '下一张图表' }).click();
+  await expect(page.locator('[data-preview-position]')).toHaveText('2 / 2');
+  await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('Second stage 1');
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'readable');
+
+  const zoomBeforePan = await page.locator('[data-preview-zoom-value]').innerText();
+  const canvasBounds = await canvas.boundingBox();
+  if (!canvasBounds) throw new Error('Preview canvas is not visible.');
+  await page.mouse.move(canvasBounds.x + 70, canvasBounds.y + canvasBounds.height - 180);
+  await page.mouse.down();
+  await page.mouse.move(canvasBounds.x + 10, canvasBounds.y + canvasBounds.height - 210);
+  await page.mouse.up();
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'manual');
+  await expect(page.locator('[data-preview-zoom-value]')).toHaveText(zoomBeforePan);
+  await expect(page.locator('[data-preview-minimap] svg')).toBeVisible();
+
+  await page.getByRole('button', { name: '上一张图表' }).click();
+  await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('First stage 1');
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'fit');
+  await page.getByRole('button', { name: '下一张图表' }).click();
+  await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toContainText('Second stage 1');
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'manual');
+});
+
+test('follows the compact readable default until the user chooses a viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  const stage = page.locator('[data-preview-stage]');
+  await expect(page.locator('[data-preview] > svg.xmermaid-diagram')).toBeVisible();
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'fit');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'readable');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(stage).toHaveAttribute('data-viewport-mode', 'fit');
+});
+
 test('switches editor tabs with the keyboard', async ({ page }) => {
   await page.goto('./');
   const documentTab = page.getByRole('tab', { name: '完整文本' });

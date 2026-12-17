@@ -1,4 +1,4 @@
-export type CanvasViewportMode = 'fit' | 'manual';
+export type CanvasViewportMode = 'fit' | 'readable' | 'manual';
 
 export interface CanvasSize {
   width: number;
@@ -14,9 +14,11 @@ export interface CanvasViewport {
 
 export const MIN_CANVAS_SCALE = .25;
 export const MAX_CANVAS_SCALE = 4;
+export const READABLE_FONT_SIZE = 12;
 
 const FIT_PADDING = 12;
 const MIN_FIT_SCALE = .01;
+const MAX_READABLE_SCALE = 1.5;
 
 export function formatCanvasZoom(value: CanvasViewport): string {
   return `${Math.round(value.scale * 100)}%`;
@@ -36,6 +38,40 @@ export function fitCanvasViewport(content: CanvasSize, container: CanvasSize): C
     scale: round(scale),
     offsetX: round((container.width - content.width * scale) / 2),
     offsetY: round((container.height - content.height * scale) / 2),
+  };
+}
+
+export function readableCanvasViewport(
+  content: CanvasSize,
+  container: CanvasSize,
+  minimumFontSize: number | null,
+): CanvasViewport {
+  const fit = fitCanvasViewport(content, container);
+  if (
+    !hasSize(content)
+    || !hasSize(container)
+    || minimumFontSize === null
+    || !Number.isFinite(minimumFontSize)
+    || minimumFontSize <= 0
+  ) return fit;
+
+  const requiredScale = Math.max(
+    fit.scale,
+    Math.min(READABLE_FONT_SIZE / minimumFontSize, MAX_READABLE_SCALE),
+  );
+  if (requiredScale <= fit.scale + Number.EPSILON) return fit;
+
+  const width = content.width * requiredScale;
+  const height = content.height * requiredScale;
+  return {
+    mode: 'readable',
+    scale: round(requiredScale),
+    offsetX: round(width <= container.width - FIT_PADDING * 2
+      ? (container.width - width) / 2
+      : 0),
+    offsetY: round(height <= container.height - FIT_PADDING * 2
+      ? (container.height - height) / 2
+      : 0),
   };
 }
 
@@ -107,9 +143,18 @@ export function viewportForDiagram(
   diagramId: string | null,
   content: CanvasSize,
   container: CanvasSize,
+  readable: { enabled: boolean; minimumFontSize: number | null } = {
+    enabled: false,
+    minimumFontSize: null,
+  },
 ): CanvasViewport {
   const cached = diagramId ? cache.get(diagramId) : undefined;
-  return cached && isViewport(cached) ? cached : fitCanvasViewport(content, container);
+  if (cached && isViewport(cached)) {
+    return cached.mode === 'fit' ? fitCanvasViewport(content, container) : cached;
+  }
+  return readable.enabled
+    ? readableCanvasViewport(content, container, readable.minimumFontSize)
+    : fitCanvasViewport(content, container);
 }
 
 function clampOffsets(
@@ -136,7 +181,7 @@ function hasSize(value: CanvasSize): boolean {
 }
 
 function isViewport(value: CanvasViewport): boolean {
-  return (value.mode === 'fit' || value.mode === 'manual')
+  return (value.mode === 'fit' || value.mode === 'readable' || value.mode === 'manual')
     && Number.isFinite(value.scale)
     && value.scale > 0
     && Number.isFinite(value.offsetX)

@@ -100,6 +100,7 @@ Every diagram carries its real support status, and failures explain themselves i
 ## Preview and style
 
 - **Canvas controls** — zoom 25%–400%, fit, fullscreen, maximize-panel, a minimap, wheel-zoom at the pointer, and drag-to-pan. Each diagram's viewport is remembered separately; zoom and pan never enter share links.
+- **Readable mobile viewport** — below 1024px, dense diagrams open at a scale that keeps their labels readable and show the minimap; **Fit** still returns to the complete diagram.
 - **Style inspector** — restyle the selected diagram without editing its source: base theme (dark/light), the full color set (background, node fill/stroke/text, edge stroke/label, arrow fill, subgraph fill/stroke), curve style (bezier/step/straight), arrow style (filled/triangle/open/circle/cross), geometry (edge gap, arrow size, node border radius), and font family/size. One click resets.
 - **Layout your way** — three panes with draggable dividers, keyboard adjustment, and a collapsible list; your layout is saved locally. Below 1024px the workbench switches to bottom navigation, with share and export under **More**.
 

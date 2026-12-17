@@ -5,6 +5,7 @@ import {
   fitCanvasViewport,
   formatCanvasZoom,
   panCanvasViewport,
+  readableCanvasViewport,
   viewportForDiagram,
   viewportTransform,
   zoomCanvasViewport,
@@ -73,5 +74,61 @@ describe('canvas viewport', () => {
     const cached = new Map([['diagram-2', { mode: 'manual' as const, scale: 2, offsetX: -10, offsetY: -20 }]]);
     expect(viewportForDiagram(cached, 'diagram-2', content, container).scale).toBe(2);
     expect(viewportForDiagram(cached, 'diagram-3', content, container).mode).toBe('fit');
+  });
+
+  it('uses a readable initial scale for dense diagrams when fitting would shrink their labels', () => {
+    const dense = readableCanvasViewport(
+      { width: 1_600, height: 800 },
+      { width: 366, height: 700 },
+      9,
+    );
+    expect(dense).toEqual({
+      mode: 'readable',
+      scale: 1.333,
+      offsetX: 0,
+      offsetY: 0,
+    });
+  });
+
+  it('centres an axis that fits while keeping an overflowing axis at its start', () => {
+    const dense = readableCanvasViewport(
+      { width: 1_600, height: 200 },
+      { width: 366, height: 700 },
+      10,
+    );
+    expect(dense.scale).toBe(1.2);
+    expect(dense.offsetX).toBe(0);
+    expect(dense.offsetY).toBe(230);
+  });
+
+  it('keeps full fit when its labels are already at least the readable size', () => {
+    const fitted = fitCanvasViewport({ width: 400, height: 200 }, { width: 366, height: 600 });
+    expect(readableCanvasViewport({ width: 400, height: 200 }, { width: 366, height: 600 }, 16)).toEqual(fitted);
+  });
+
+  it('uses readable defaults only for uncached diagrams and refreshes cached fit geometry', () => {
+    const denseContent = { width: 1_600, height: 800 };
+    const wideContainer = { width: 366, height: 700 };
+    const options = { enabled: true, minimumFontSize: 10 };
+    expect(viewportForDiagram(new Map(), 'diagram-1', denseContent, wideContainer, options).mode)
+      .toBe('readable');
+
+    const cachedFit = new Map([[
+      'diagram-1',
+      { mode: 'fit' as const, scale: 3, offsetX: 80, offsetY: 80 },
+    ]]);
+    expect(viewportForDiagram(cachedFit, 'diagram-1', content, container, options)).toEqual({
+      mode: 'fit', scale: .495, offsetX: 12, offsetY: 51,
+    });
+  });
+
+  it('turns a readable viewport into a normal manual pan and zoom range', () => {
+    const denseContent = { width: 1_600, height: 800 };
+    const wideContainer = { width: 366, height: 700 };
+    const readable = readableCanvasViewport(denseContent, wideContainer, 10);
+    const panned = panCanvasViewport(readable, denseContent, wideContainer, -90, -40);
+    expect(panned.mode).toBe('manual');
+    expect(panned.scale).toBe(readable.scale);
+    expect(zoomCanvasViewport(readable, denseContent, wideContainer, 1.5).mode).toBe('manual');
   });
 });
