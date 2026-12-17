@@ -151,11 +151,12 @@ Vite 会打印一个本地地址（通常是 `http://localhost:5173`）—— �
 
 ## 背后的渲染器
 
-由 [`@evangwt/xmermaid`](https://github.com/evangwt/xmermaid) 1.1.0 驱动 —— 一个 Rust/WASM 渲染器，其机器可读矩阵当前覆盖 **32 个原生图表族**，以 Mermaid 11.16.0 为公开语法基准，并在 1.1.0 新增 `usecase` 与 `railroad`（EBNF）原生渲染。
+由 [`@evangwt/xmermaid`](https://github.com/evangwt/xmermaid) 1.1.1 驱动 —— 一个 Rust/WASM 渲染器，其机器可读矩阵当前覆盖 **32 个原生图表族**，以 Mermaid 11.16.0 为公开语法基准，并在 1.1.0 新增 `usecase` 与 `railroad`（EBNF）原生渲染。
 
 - **完全支持：** User Journey、Gantt、Pie。
 - **部分支持（有文档的子集）：** flowchart、swimlanes、sequence、class、state、ER、quadrant、requirement、gitGraph、C4、mindmap、timeline、ZenUML、sankey、xychart、block、packet、kanban、architecture、radar、event-modeling、treemap、Venn、Ishikawa、Wardley、Cynefin、treeview、usecase、railroad。
-- **1.1.0 的复杂数据改进：** flowchart 扩展了大量设备、行业、文档与卡片形状，并补全复合分组、子图成员与受支持的局部方向；Gantt 增强日期、依赖、`until`、时钟轴和竖直标记；GitGraph 改进时间顺序、主线、分支轨道与分叉；ER、C4、Packet、Venn、Sankey、Quadrant、Radar、Wardley、Block 等族增强了方向、碰撞避让、加权区域、密度布局、长标签折行、位域注记、标题图例与嵌套分组。复杂边标签、回边和路由需要的位置也会计入布局与最终 viewBox，避免文本和连线在数据密集时互相覆盖。
+- **1.1.0 的复杂数据改进，1.1.1 继续保留：** flowchart 扩展了大量设备、行业、文档与卡片形状，并补全复合分组、子图成员与受支持的局部方向；Gantt 增强日期、依赖、`until`、时钟轴和竖直标记；GitGraph 改进时间顺序、主线、分支轨道与分叉；ER、C4、Packet、Venn、Sankey、Quadrant、Radar、Wardley、Block 等族增强了方向、碰撞避让、加权区域、密度布局、长标签折行、位域注记、标题图例与嵌套分组。复杂边标签、回边和路由需要的位置也会计入布局与最终 viewBox，避免文本和连线在数据密集时互相覆盖。
+- **1.1.1 的渲染修复：** flowchart 边标签中的 FontAwesome 图标按图标参与尺寸与对齐计算并绘制为矢量字形；ER 关系标签与属性注释不再显示 Mermaid 语法引号。
 
 支持范围以渲染器的运行时诊断为准。完整契约见[渲染器 README](https://github.com/evangwt/xmermaid#what-renders-today)。构建固定精确版本 —— 已发布版本取自 `registry.npmjs.org`；尚未 `npm publish` 的版本可固定被 gitignore 的 `vendor/evangwt-xmermaid-<version>.tgz`。
 
